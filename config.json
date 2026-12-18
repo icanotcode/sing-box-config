@@ -1,0 +1,2878 @@
+{
+  "log": {
+    "level": "info",
+    "timestamp": true
+  },
+  "dns": {
+    "servers": [
+      {
+        "tag": "dns_local",
+        "type": "udp",
+        "server": "223.5.5.5"
+      },
+      {
+        "tag": "dns_direct",
+        "type": "https",
+        "server": "223.5.5.5",
+        "path": "/dns-query"
+      },
+      {
+        "tag": "dns_remote",
+        "type": "https",
+        "server": "1.1.1.1",
+        "path": "/dns-query",
+        "detour": "🚀 选择节点"
+      },
+      {
+        "tag": "dns_fakeip",
+        "type": "fakeip",
+        "inet4_range": "198.18.0.0/16",
+        "inet6_range": "2001:2::/48"
+      }
+    ],
+    "rules": [
+      {
+        "rule_set": [
+          "秋风广告规则",
+          "anti_ad_domain"
+        ],
+        "action": "reject"
+      },
+      {
+        "clash_mode": "direct",
+        "server": "dns_direct"
+      },
+      {
+        "clash_mode": "global",
+        "server": "dns_remote"
+      },
+      {
+        "query_type": [
+          "AAAA"
+        ],
+        "rule_set": [
+          "private_domain",
+          "cn_domain"
+        ],
+        "action": "reject"
+      },
+      {
+        "rule_set": [
+          "private_domain",
+          "cn_domain"
+        ],
+        "server": "dns_direct"
+      },
+      {
+        "query_type": [
+          "A",
+          "AAAA"
+        ],
+        "server": "dns_fakeip",
+        "rewrite_ttl": 1
+      }
+    ],
+    "final": "dns_remote"
+  },
+  "http_clients": [
+    {
+      "tag": "rule-set-direct"
+    }
+  ],
+  "inbounds": [
+    {
+      "type": "mixed",
+      "tag": "mixed-in",
+      "listen": "127.0.0.1",
+      "listen_port": 7890
+    },
+    {
+      "type": "tun",
+      "tag": "tun-in",
+      "address": [
+        "198.19.0.1/30",
+        "fdfe:dcba:9876::1/126"
+      ],
+      "route_exclude_address": [
+        "100.64.0.0/10",
+        "fd7a:115c:a1e0::/48",
+        "172.16.0.0/12"
+      ],
+      "auto_route": true,
+      "strict_route": false,
+      "stack": "gvisor"
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "selector",
+      "tag": "🚀 选择节点",
+      "outbounds": [
+        "⚡ 最快线路",
+        "🇭🇰 香港自动",
+        "🇼🇸 台湾自动",
+        "🇯🇵 日本自动",
+        "🇰🇷 韩国自动",
+        "🇸🇬 新加坡自动",
+        "🇺🇸 美国自动",
+        "🇪🇺 欧洲自动",
+        "🇭🇰 香港故转",
+        "🇼🇸 台湾故转",
+        "🇯🇵 日本故转",
+        "🇰🇷 韩国故转",
+        "🇸🇬 新加坡故转",
+        "🇺🇸 美国故转",
+        "🇪🇺 欧洲故转",
+        "🇭🇰 香港手动",
+        "🇼🇸 台湾手动",
+        "🇯🇵 日本手动",
+        "🇰🇷 韩国手动",
+        "🇸🇬 新加坡手动",
+        "🇺🇸 美国手动",
+        "🇪🇺 欧洲手动",
+        "🍁 其他手动",
+        "🔑 所有手动",
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "urltest",
+      "tag": "⚡ 最快线路",
+      "outbounds": [
+        "🇸🇬 IPLC-gRPC｜AI-Prime [1.0]",
+        "🇭🇰 IPLC-gRPC｜HongKong [1.0][家寬][Gemini]",
+        "🇯🇵 IPLC-gRPC｜Japan [1.0][原生]",
+        "🇯🇵 IPLC-gRPC｜JP Game&Media [3.0][家寬][限速]",
+        "🇰🇷 IPLC-gRPC｜Korea [1.0][原生]",
+        "🇸🇬 IPLC-gRPC｜Singapore [1.0][原生]",
+        "🇼🇸 IPLC-gRPC｜Taiwan [1.0][家寬]",
+        "🇺🇸 IPLC-gRPC｜US-Home [10.0][家寬][限速]",
+        "🇺🇸 IPLC-gRPC｜USA [1.0][原生]",
+        "🇷🇺 特殊｜俄羅斯-A [0.5][gRPC]",
+        "🇷🇺 特殊｜俄羅斯-B [0.5][gRPC]",
+        "🇨🇦 特殊｜加拿大-A [1.0][gRPC]",
+        "🇮🇳 特殊｜印度-A [1.0][gRPC]",
+        "🇮🇳 特殊｜印度尼西亞-A [1.0][gRPC]",
+        "🇹🇷 特殊｜土耳其-A [2.0][家寬][gRPC]",
+        "特殊｜墨西哥-A [1.0][gRPC]",
+        "🇧🇷 特殊｜巴西-A [3.0][gRPC]",
+        "🇩🇪 特殊｜德國-A [1.5][gRPC]",
+        "🇮🇹 特殊｜意大利-A [1.0][gRPC]",
+        "🇯🇵 特殊｜日本-A [3.0][gRPC][家寬]",
+        "特殊｜沙特阿拉伯-A [1.0][原生]",
+        "🇹🇭 特殊｜泰國-A [1.0][家寬][gRPC]",
+        "🇹🇭 特殊｜泰國-B [A-1.5][家寬][gRPC]",
+        "🇦🇺 特殊｜澳大利亞-A [1.5][gRPC]",
+        "🇺🇸 特殊｜美國-A [5.0][gRPC][家寬]",
+        "🇬🇧 特殊｜英國-A [1.5][gRPC]",
+        "特殊｜荷蘭-A [1.0][gRPC]",
+        "🇵🇭 特殊｜菲律宾-A [3.0][gRPC]",
+        "🇻🇳 特殊｜越南-A [1.0][gRPC]",
+        "🇦🇪 特殊｜迪拜-A [2.0][gRPC]",
+        "🇦🇷 特殊｜阿根廷-A [2.0][gRPC]",
+        "🇲🇾 特殊｜馬來西亞-A [2.0][原生][gRPC]",
+        "🇼🇸 直連｜台灣-01 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-02 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-03 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-04 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-05 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-06 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-07 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-08 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-09 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-10 [1.0][家寬][試用][gRPC]",
+        "🇸🇬 直連｜新加坡-01 [1.0][原生][gRPC]",
+        "🇸🇬 直連｜新加坡-02 [1.0][原生][gRPC]",
+        "🇯🇵 直連｜日本-01 [1.0][gRPC]",
+        "🇯🇵 直連｜日本-02 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-01 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-02 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-03 [2.0][原生]",
+        "🇺🇸 直連｜美國-04 [2.0][原生]",
+        "🇺🇸 直連｜美國-05 [2.0][gRPC][原生]",
+        "🇺🇸 直連｜美國-06 [2.0][gRPC][原生]",
+        "🇺🇸 直連｜美國-07 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-08 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-09 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-10 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-11 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-12 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-13 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-14 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-15 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-16 [1.5][gRPC][原生]",
+        "🇭🇰 直連｜香港-01 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-02 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-03 [1.0][gRPC][家寬]",
+        "🇭🇰 直連｜香港-07 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-08 [1.0][gRPC][家宽]",
+        "🇭🇰 直連｜香港-09 [1.0][gRPC][家寬]",
+        "🇭🇰 直連｜香港-10 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-11 [1.0][家寬][試用][gRPC]",
+        "🇲🇾 直連｜馬來西亞-01 [1.0][gRPC]"
+      ],
+      "url": "http://www.gstatic.com/generate_204",
+      "interval": "300s",
+      "tolerance": 50
+    },
+    {
+      "type": "selector",
+      "tag": "🏠 官网地址",
+      "outbounds": [
+        "🔗 官网: gotocmy.com",
+        "ℹ️ 说明: 故轉 = 節點自動故障轉移",
+        "ℹ️ 说明: 自动 = 自动優先最快節點",
+        "💡 提示: 手动 = 手動選擇固定節點",
+        "🚀 选择节点",
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "urltest",
+      "tag": "🇭🇰 香港故转",
+      "outbounds": [
+        "🇭🇰 IPLC-gRPC｜HongKong [1.0][家寬][Gemini]",
+        "🇭🇰 直連｜香港-01 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-02 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-03 [1.0][gRPC][家寬]",
+        "🇭🇰 直連｜香港-07 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-08 [1.0][gRPC][家宽]",
+        "🇭🇰 直連｜香港-09 [1.0][gRPC][家寬]",
+        "🇭🇰 直連｜香港-10 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-11 [1.0][家寬][試用][gRPC]"
+      ],
+      "url": "http://www.gstatic.com/generate_204",
+      "interval": "300s",
+      "tolerance": 5000
+    },
+    {
+      "type": "selector",
+      "tag": "🇭🇰 香港手动",
+      "outbounds": [
+        "🇭🇰 IPLC-gRPC｜HongKong [1.0][家寬][Gemini]",
+        "🇭🇰 直連｜香港-01 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-02 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-03 [1.0][gRPC][家寬]",
+        "🇭🇰 直連｜香港-07 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-08 [1.0][gRPC][家宽]",
+        "🇭🇰 直連｜香港-09 [1.0][gRPC][家寬]",
+        "🇭🇰 直連｜香港-10 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-11 [1.0][家寬][試用][gRPC]"
+      ]
+    },
+    {
+      "type": "urltest",
+      "tag": "🇭🇰 香港自动",
+      "outbounds": [
+        "🇭🇰 IPLC-gRPC｜HongKong [1.0][家寬][Gemini]",
+        "🇭🇰 直連｜香港-01 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-02 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-03 [1.0][gRPC][家寬]",
+        "🇭🇰 直連｜香港-07 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-08 [1.0][gRPC][家宽]",
+        "🇭🇰 直連｜香港-09 [1.0][gRPC][家寬]",
+        "🇭🇰 直連｜香港-10 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-11 [1.0][家寬][試用][gRPC]"
+      ],
+      "url": "http://www.gstatic.com/generate_204",
+      "interval": "300s",
+      "tolerance": 50
+    },
+    {
+      "type": "urltest",
+      "tag": "🇼🇸 台湾故转",
+      "outbounds": [
+        "🇼🇸 IPLC-gRPC｜Taiwan [1.0][家寬]",
+        "🇼🇸 直連｜台灣-01 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-02 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-03 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-04 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-05 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-06 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-07 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-08 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-09 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-10 [1.0][家寬][試用][gRPC]"
+      ],
+      "url": "http://www.gstatic.com/generate_204",
+      "interval": "300s",
+      "tolerance": 5000
+    },
+    {
+      "type": "selector",
+      "tag": "🇼🇸 台湾手动",
+      "outbounds": [
+        "🇼🇸 IPLC-gRPC｜Taiwan [1.0][家寬]",
+        "🇼🇸 直連｜台灣-01 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-02 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-03 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-04 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-05 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-06 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-07 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-08 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-09 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-10 [1.0][家寬][試用][gRPC]"
+      ]
+    },
+    {
+      "type": "urltest",
+      "tag": "🇼🇸 台湾自动",
+      "outbounds": [
+        "🇼🇸 IPLC-gRPC｜Taiwan [1.0][家寬]",
+        "🇼🇸 直連｜台灣-01 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-02 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-03 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-04 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-05 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-06 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-07 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-08 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-09 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-10 [1.0][家寬][試用][gRPC]"
+      ],
+      "url": "http://www.gstatic.com/generate_204",
+      "interval": "300s",
+      "tolerance": 50
+    },
+    {
+      "type": "urltest",
+      "tag": "🇯🇵 日本故转",
+      "outbounds": [
+        "🇯🇵 IPLC-gRPC｜Japan [1.0][原生]",
+        "🇯🇵 IPLC-gRPC｜JP Game&Media [3.0][家寬][限速]",
+        "🇯🇵 特殊｜日本-A [3.0][gRPC][家寬]",
+        "🇯🇵 直連｜日本-01 [1.0][gRPC]",
+        "🇯🇵 直連｜日本-02 [1.0][gRPC]"
+      ],
+      "url": "http://www.gstatic.com/generate_204",
+      "interval": "300s",
+      "tolerance": 5000
+    },
+    {
+      "type": "selector",
+      "tag": "🇯🇵 日本手动",
+      "outbounds": [
+        "🇯🇵 IPLC-gRPC｜Japan [1.0][原生]",
+        "🇯🇵 IPLC-gRPC｜JP Game&Media [3.0][家寬][限速]",
+        "🇯🇵 特殊｜日本-A [3.0][gRPC][家寬]",
+        "🇯🇵 直連｜日本-01 [1.0][gRPC]",
+        "🇯🇵 直連｜日本-02 [1.0][gRPC]"
+      ]
+    },
+    {
+      "type": "urltest",
+      "tag": "🇯🇵 日本自动",
+      "outbounds": [
+        "🇯🇵 IPLC-gRPC｜Japan [1.0][原生]",
+        "🇯🇵 IPLC-gRPC｜JP Game&Media [3.0][家寬][限速]",
+        "🇯🇵 特殊｜日本-A [3.0][gRPC][家寬]",
+        "🇯🇵 直連｜日本-01 [1.0][gRPC]",
+        "🇯🇵 直連｜日本-02 [1.0][gRPC]"
+      ],
+      "url": "http://www.gstatic.com/generate_204",
+      "interval": "300s",
+      "tolerance": 50
+    },
+    {
+      "type": "urltest",
+      "tag": "🇰🇷 韩国故转",
+      "outbounds": [
+        "🇰🇷 IPLC-gRPC｜Korea [1.0][原生]"
+      ],
+      "url": "http://www.gstatic.com/generate_204",
+      "interval": "300s",
+      "tolerance": 5000
+    },
+    {
+      "type": "selector",
+      "tag": "🇰🇷 韩国手动",
+      "outbounds": [
+        "🇰🇷 IPLC-gRPC｜Korea [1.0][原生]"
+      ]
+    },
+    {
+      "type": "urltest",
+      "tag": "🇰🇷 韩国自动",
+      "outbounds": [
+        "🇰🇷 IPLC-gRPC｜Korea [1.0][原生]"
+      ],
+      "url": "http://www.gstatic.com/generate_204",
+      "interval": "300s",
+      "tolerance": 50
+    },
+    {
+      "type": "urltest",
+      "tag": "🇸🇬 新加坡故转",
+      "outbounds": [
+        "🇸🇬 IPLC-gRPC｜AI-Prime [1.0]",
+        "🇸🇬 IPLC-gRPC｜Singapore [1.0][原生]",
+        "🇸🇬 直連｜新加坡-01 [1.0][原生][gRPC]",
+        "🇸🇬 直連｜新加坡-02 [1.0][原生][gRPC]"
+      ],
+      "url": "http://www.gstatic.com/generate_204",
+      "interval": "300s",
+      "tolerance": 5000
+    },
+    {
+      "type": "selector",
+      "tag": "🇸🇬 新加坡手动",
+      "outbounds": [
+        "🇸🇬 IPLC-gRPC｜AI-Prime [1.0]",
+        "🇸🇬 IPLC-gRPC｜Singapore [1.0][原生]",
+        "🇸🇬 直連｜新加坡-01 [1.0][原生][gRPC]",
+        "🇸🇬 直連｜新加坡-02 [1.0][原生][gRPC]"
+      ]
+    },
+    {
+      "type": "urltest",
+      "tag": "🇸🇬 新加坡自动",
+      "outbounds": [
+        "🇸🇬 IPLC-gRPC｜AI-Prime [1.0]",
+        "🇸🇬 IPLC-gRPC｜Singapore [1.0][原生]",
+        "🇸🇬 直連｜新加坡-01 [1.0][原生][gRPC]",
+        "🇸🇬 直連｜新加坡-02 [1.0][原生][gRPC]"
+      ],
+      "url": "http://www.gstatic.com/generate_204",
+      "interval": "300s",
+      "tolerance": 50
+    },
+    {
+      "type": "urltest",
+      "tag": "🇺🇸 美国故转",
+      "outbounds": [
+        "🇺🇸 IPLC-gRPC｜US-Home [10.0][家寬][限速]",
+        "🇺🇸 IPLC-gRPC｜USA [1.0][原生]",
+        "🇺🇸 特殊｜美國-A [5.0][gRPC][家寬]",
+        "🇺🇸 直連｜美國-01 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-02 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-03 [2.0][原生]",
+        "🇺🇸 直連｜美國-04 [2.0][原生]",
+        "🇺🇸 直連｜美國-05 [2.0][gRPC][原生]",
+        "🇺🇸 直連｜美國-06 [2.0][gRPC][原生]",
+        "🇺🇸 直連｜美國-07 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-08 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-09 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-10 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-11 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-12 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-13 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-14 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-15 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-16 [1.5][gRPC][原生]"
+      ],
+      "url": "http://www.gstatic.com/generate_204",
+      "interval": "300s",
+      "tolerance": 5000
+    },
+    {
+      "type": "selector",
+      "tag": "🇺🇸 美国手动",
+      "outbounds": [
+        "🇺🇸 IPLC-gRPC｜US-Home [10.0][家寬][限速]",
+        "🇺🇸 IPLC-gRPC｜USA [1.0][原生]",
+        "🇺🇸 特殊｜美國-A [5.0][gRPC][家寬]",
+        "🇺🇸 直連｜美國-01 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-02 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-03 [2.0][原生]",
+        "🇺🇸 直連｜美國-04 [2.0][原生]",
+        "🇺🇸 直連｜美國-05 [2.0][gRPC][原生]",
+        "🇺🇸 直連｜美國-06 [2.0][gRPC][原生]",
+        "🇺🇸 直連｜美國-07 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-08 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-09 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-10 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-11 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-12 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-13 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-14 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-15 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-16 [1.5][gRPC][原生]"
+      ]
+    },
+    {
+      "type": "urltest",
+      "tag": "🇺🇸 美国自动",
+      "outbounds": [
+        "🇺🇸 IPLC-gRPC｜US-Home [10.0][家寬][限速]",
+        "🇺🇸 IPLC-gRPC｜USA [1.0][原生]",
+        "🇺🇸 特殊｜美國-A [5.0][gRPC][家寬]",
+        "🇺🇸 直連｜美國-01 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-02 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-03 [2.0][原生]",
+        "🇺🇸 直連｜美國-04 [2.0][原生]",
+        "🇺🇸 直連｜美國-05 [2.0][gRPC][原生]",
+        "🇺🇸 直連｜美國-06 [2.0][gRPC][原生]",
+        "🇺🇸 直連｜美國-07 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-08 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-09 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-10 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-11 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-12 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-13 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-14 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-15 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-16 [1.5][gRPC][原生]"
+      ],
+      "url": "http://www.gstatic.com/generate_204",
+      "interval": "300s",
+      "tolerance": 50
+    },
+    {
+      "type": "urltest",
+      "tag": "🇪🇺 欧洲故转",
+      "outbounds": [
+        "🇷🇺 特殊｜俄羅斯-A [0.5][gRPC]",
+        "🇷🇺 特殊｜俄羅斯-B [0.5][gRPC]",
+        "🇩🇪 特殊｜德國-A [1.5][gRPC]",
+        "🇮🇹 特殊｜意大利-A [1.0][gRPC]",
+        "🇬🇧 特殊｜英國-A [1.5][gRPC]",
+        "特殊｜荷蘭-A [1.0][gRPC]"
+      ],
+      "url": "http://www.gstatic.com/generate_204",
+      "interval": "300s",
+      "tolerance": 5000
+    },
+    {
+      "type": "selector",
+      "tag": "🇪🇺 欧洲手动",
+      "outbounds": [
+        "🇷🇺 特殊｜俄羅斯-A [0.5][gRPC]",
+        "🇷🇺 特殊｜俄羅斯-B [0.5][gRPC]",
+        "🇩🇪 特殊｜德國-A [1.5][gRPC]",
+        "🇮🇹 特殊｜意大利-A [1.0][gRPC]",
+        "🇬🇧 特殊｜英國-A [1.5][gRPC]",
+        "特殊｜荷蘭-A [1.0][gRPC]"
+      ]
+    },
+    {
+      "type": "urltest",
+      "tag": "🇪🇺 欧洲自动",
+      "outbounds": [
+        "🇷🇺 特殊｜俄羅斯-A [0.5][gRPC]",
+        "🇷🇺 特殊｜俄羅斯-B [0.5][gRPC]",
+        "🇩🇪 特殊｜德國-A [1.5][gRPC]",
+        "🇮🇹 特殊｜意大利-A [1.0][gRPC]",
+        "🇬🇧 特殊｜英國-A [1.5][gRPC]",
+        "特殊｜荷蘭-A [1.0][gRPC]"
+      ],
+      "url": "http://www.gstatic.com/generate_204",
+      "interval": "300s",
+      "tolerance": 50
+    },
+    {
+      "type": "selector",
+      "tag": "🍁 其他手动",
+      "outbounds": [
+        "🇸🇬 IPLC-gRPC｜AI-Prime [1.0]",
+        "🇼🇸 IPLC-gRPC｜Taiwan [1.0][家寬]",
+        "🇷🇺 特殊｜俄羅斯-A [0.5][gRPC]",
+        "🇷🇺 特殊｜俄羅斯-B [0.5][gRPC]",
+        "🇨🇦 特殊｜加拿大-A [1.0][gRPC]",
+        "🇮🇳 特殊｜印度-A [1.0][gRPC]",
+        "🇮🇳 特殊｜印度尼西亞-A [1.0][gRPC]",
+        "🇹🇷 特殊｜土耳其-A [2.0][家寬][gRPC]",
+        "特殊｜墨西哥-A [1.0][gRPC]",
+        "🇧🇷 特殊｜巴西-A [3.0][gRPC]",
+        "特殊｜沙特阿拉伯-A [1.0][原生]",
+        "🇹🇭 特殊｜泰國-A [1.0][家寬][gRPC]",
+        "🇹🇭 特殊｜泰國-B [A-1.5][家寬][gRPC]",
+        "🇦🇺 特殊｜澳大利亞-A [1.5][gRPC]",
+        "🇵🇭 特殊｜菲律宾-A [3.0][gRPC]",
+        "🇻🇳 特殊｜越南-A [1.0][gRPC]",
+        "🇦🇪 特殊｜迪拜-A [2.0][gRPC]",
+        "🇦🇷 特殊｜阿根廷-A [2.0][gRPC]",
+        "🇲🇾 特殊｜馬來西亞-A [2.0][原生][gRPC]",
+        "🇲🇾 直連｜馬來西亞-01 [1.0][gRPC]"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "🔑 所有手动",
+      "outbounds": [
+        "🇸🇬 IPLC-gRPC｜AI-Prime [1.0]",
+        "🇭🇰 IPLC-gRPC｜HongKong [1.0][家寬][Gemini]",
+        "🇯🇵 IPLC-gRPC｜Japan [1.0][原生]",
+        "🇯🇵 IPLC-gRPC｜JP Game&Media [3.0][家寬][限速]",
+        "🇰🇷 IPLC-gRPC｜Korea [1.0][原生]",
+        "🇸🇬 IPLC-gRPC｜Singapore [1.0][原生]",
+        "🇼🇸 IPLC-gRPC｜Taiwan [1.0][家寬]",
+        "🇺🇸 IPLC-gRPC｜US-Home [10.0][家寬][限速]",
+        "🇺🇸 IPLC-gRPC｜USA [1.0][原生]",
+        "🇷🇺 特殊｜俄羅斯-A [0.5][gRPC]",
+        "🇷🇺 特殊｜俄羅斯-B [0.5][gRPC]",
+        "🇨🇦 特殊｜加拿大-A [1.0][gRPC]",
+        "🇮🇳 特殊｜印度-A [1.0][gRPC]",
+        "🇮🇳 特殊｜印度尼西亞-A [1.0][gRPC]",
+        "🇹🇷 特殊｜土耳其-A [2.0][家寬][gRPC]",
+        "特殊｜墨西哥-A [1.0][gRPC]",
+        "🇧🇷 特殊｜巴西-A [3.0][gRPC]",
+        "🇩🇪 特殊｜德國-A [1.5][gRPC]",
+        "🇮🇹 特殊｜意大利-A [1.0][gRPC]",
+        "🇯🇵 特殊｜日本-A [3.0][gRPC][家寬]",
+        "特殊｜沙特阿拉伯-A [1.0][原生]",
+        "🇹🇭 特殊｜泰國-A [1.0][家寬][gRPC]",
+        "🇹🇭 特殊｜泰國-B [A-1.5][家寬][gRPC]",
+        "🇦🇺 特殊｜澳大利亞-A [1.5][gRPC]",
+        "🇺🇸 特殊｜美國-A [5.0][gRPC][家寬]",
+        "🇬🇧 特殊｜英國-A [1.5][gRPC]",
+        "特殊｜荷蘭-A [1.0][gRPC]",
+        "🇵🇭 特殊｜菲律宾-A [3.0][gRPC]",
+        "🇻🇳 特殊｜越南-A [1.0][gRPC]",
+        "🇦🇪 特殊｜迪拜-A [2.0][gRPC]",
+        "🇦🇷 特殊｜阿根廷-A [2.0][gRPC]",
+        "🇲🇾 特殊｜馬來西亞-A [2.0][原生][gRPC]",
+        "🇼🇸 直連｜台灣-01 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-02 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-03 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-04 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-05 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-06 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-07 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-08 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-09 [1.0][家寬][gRPC]",
+        "🇼🇸 直連｜台灣-10 [1.0][家寬][試用][gRPC]",
+        "🇸🇬 直連｜新加坡-01 [1.0][原生][gRPC]",
+        "🇸🇬 直連｜新加坡-02 [1.0][原生][gRPC]",
+        "🇯🇵 直連｜日本-01 [1.0][gRPC]",
+        "🇯🇵 直連｜日本-02 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-01 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-02 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-03 [2.0][原生]",
+        "🇺🇸 直連｜美國-04 [2.0][原生]",
+        "🇺🇸 直連｜美國-05 [2.0][gRPC][原生]",
+        "🇺🇸 直連｜美國-06 [2.0][gRPC][原生]",
+        "🇺🇸 直連｜美國-07 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-08 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-09 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-10 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-11 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-12 [1.0][gRPC]",
+        "🇺🇸 直連｜美國-13 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-14 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-15 [1.5][gRPC]",
+        "🇺🇸 直連｜美國-16 [1.5][gRPC][原生]",
+        "🇭🇰 直連｜香港-01 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-02 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-03 [1.0][gRPC][家寬]",
+        "🇭🇰 直連｜香港-07 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-08 [1.0][gRPC][家宽]",
+        "🇭🇰 直連｜香港-09 [1.0][gRPC][家寬]",
+        "🇭🇰 直連｜香港-10 [1.0][家寬][gRPC]",
+        "🇭🇰 直連｜香港-11 [1.0][家寬][試用][gRPC]",
+        "🇲🇾 直連｜馬來西亞-01 [1.0][gRPC]",
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "🎮 游戏平台",
+      "outbounds": [
+        "DIRECT",
+        "🚀 选择节点"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "🍎 Apple",
+      "outbounds": [
+        "DIRECT",
+        "🚀 选择节点"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "🇨🇳 中国大陆",
+      "outbounds": [
+        "DIRECT",
+        "🚀 选择节点"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "📥 下载软件",
+      "outbounds": [
+        "DIRECT",
+        "🚀 选择节点"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "☁️ OneDrive",
+      "outbounds": [
+        "DIRECT",
+        "🚀 选择节点"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "Ⓜ️ Microsoft",
+      "outbounds": [
+        "DIRECT",
+        "🚀 选择节点"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "🅱️ 哔哩哔哩",
+      "outbounds": [
+        "DIRECT",
+        "🚀 选择节点"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "📹 YouTube",
+      "outbounds": [
+        "🚀 选择节点",
+        "⚡ 最快线路",
+        "🇭🇰 香港自动",
+        "🇼🇸 台湾自动",
+        "🇯🇵 日本自动",
+        "🇰🇷 韩国自动",
+        "🇸🇬 新加坡自动",
+        "🇺🇸 美国自动",
+        "🇪🇺 欧洲自动",
+        "🇭🇰 香港故转",
+        "🇼🇸 台湾故转",
+        "🇯🇵 日本故转",
+        "🇰🇷 韩国故转",
+        "🇸🇬 新加坡故转",
+        "🇺🇸 美国故转",
+        "🇪🇺 欧洲故转",
+        "🇭🇰 香港手动",
+        "🇼🇸 台湾手动",
+        "🇯🇵 日本手动",
+        "🇰🇷 韩国手动",
+        "🇸🇬 新加坡手动",
+        "🇺🇸 美国手动",
+        "🇪🇺 欧洲手动",
+        "🍁 其他手动",
+        "🔑 所有手动",
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "📹 Google",
+      "outbounds": [
+        "🚀 选择节点",
+        "⚡ 最快线路",
+        "🇭🇰 香港自动",
+        "🇼🇸 台湾自动",
+        "🇯🇵 日本自动",
+        "🇰🇷 韩国自动",
+        "🇸🇬 新加坡自动",
+        "🇺🇸 美国自动",
+        "🇪🇺 欧洲自动",
+        "🇭🇰 香港故转",
+        "🇼🇸 台湾故转",
+        "🇯🇵 日本故转",
+        "🇰🇷 韩国故转",
+        "🇸🇬 新加坡故转",
+        "🇺🇸 美国故转",
+        "🇪🇺 欧洲故转",
+        "🇭🇰 香港手动",
+        "🇼🇸 台湾手动",
+        "🇯🇵 日本手动",
+        "🇰🇷 韩国手动",
+        "🇸🇬 新加坡手动",
+        "🇺🇸 美国手动",
+        "🇪🇺 欧洲手动",
+        "🍁 其他手动",
+        "🔑 所有手动",
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "🤖 AI平台",
+      "outbounds": [
+        "🚀 选择节点",
+        "⚡ 最快线路",
+        "🇭🇰 香港自动",
+        "🇼🇸 台湾自动",
+        "🇯🇵 日本自动",
+        "🇰🇷 韩国自动",
+        "🇸🇬 新加坡自动",
+        "🇺🇸 美国自动",
+        "🇪🇺 欧洲自动",
+        "🇭🇰 香港故转",
+        "🇼🇸 台湾故转",
+        "🇯🇵 日本故转",
+        "🇰🇷 韩国故转",
+        "🇸🇬 新加坡故转",
+        "🇺🇸 美国故转",
+        "🇪🇺 欧洲故转",
+        "🇭🇰 香港手动",
+        "🇼🇸 台湾手动",
+        "🇯🇵 日本手动",
+        "🇰🇷 韩国手动",
+        "🇸🇬 新加坡手动",
+        "🇺🇸 美国手动",
+        "🇪🇺 欧洲手动",
+        "🍁 其他手动",
+        "🔑 所有手动",
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "🐙 GitHub",
+      "outbounds": [
+        "🚀 选择节点",
+        "⚡ 最快线路",
+        "🇭🇰 香港自动",
+        "🇼🇸 台湾自动",
+        "🇯🇵 日本自动",
+        "🇰🇷 韩国自动",
+        "🇸🇬 新加坡自动",
+        "🇺🇸 美国自动",
+        "🇪🇺 欧洲自动",
+        "🇭🇰 香港故转",
+        "🇼🇸 台湾故转",
+        "🇯🇵 日本故转",
+        "🇰🇷 韩国故转",
+        "🇸🇬 新加坡故转",
+        "🇺🇸 美国故转",
+        "🇪🇺 欧洲故转",
+        "🇭🇰 香港手动",
+        "🇼🇸 台湾手动",
+        "🇯🇵 日本手动",
+        "🇰🇷 韩国手动",
+        "🇸🇬 新加坡手动",
+        "🇺🇸 美国手动",
+        "🇪🇺 欧洲手动",
+        "🍁 其他手动",
+        "🔑 所有手动",
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "📺 Apple TV",
+      "outbounds": [
+        "🚀 选择节点",
+        "⚡ 最快线路",
+        "🇭🇰 香港自动",
+        "🇼🇸 台湾自动",
+        "🇯🇵 日本自动",
+        "🇰🇷 韩国自动",
+        "🇸🇬 新加坡自动",
+        "🇺🇸 美国自动",
+        "🇪🇺 欧洲自动",
+        "🇭🇰 香港故转",
+        "🇼🇸 台湾故转",
+        "🇯🇵 日本故转",
+        "🇰🇷 韩国故转",
+        "🇸🇬 新加坡故转",
+        "🇺🇸 美国故转",
+        "🇪🇺 欧洲故转",
+        "🇭🇰 香港手动",
+        "🇼🇸 台湾手动",
+        "🇯🇵 日本手动",
+        "🇰🇷 韩国手动",
+        "🇸🇬 新加坡手动",
+        "🇺🇸 美国手动",
+        "🇪🇺 欧洲手动",
+        "🍁 其他手动",
+        "🔑 所有手动",
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "🎼 TikTok",
+      "outbounds": [
+        "🚀 选择节点",
+        "⚡ 最快线路",
+        "🇭🇰 香港自动",
+        "🇼🇸 台湾自动",
+        "🇯🇵 日本自动",
+        "🇰🇷 韩国自动",
+        "🇸🇬 新加坡自动",
+        "🇺🇸 美国自动",
+        "🇪🇺 欧洲自动",
+        "🇭🇰 香港故转",
+        "🇼🇸 台湾故转",
+        "🇯🇵 日本故转",
+        "🇰🇷 韩国故转",
+        "🇸🇬 新加坡故转",
+        "🇺🇸 美国故转",
+        "🇪🇺 欧洲故转",
+        "🇭🇰 香港手动",
+        "🇼🇸 台湾手动",
+        "🇯🇵 日本手动",
+        "🇰🇷 韩国手动",
+        "🇸🇬 新加坡手动",
+        "🇺🇸 美国手动",
+        "🇪🇺 欧洲手动",
+        "🍁 其他手动",
+        "🔑 所有手动",
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "🐦 Twitter",
+      "outbounds": [
+        "🚀 选择节点",
+        "⚡ 最快线路",
+        "🇭🇰 香港自动",
+        "🇼🇸 台湾自动",
+        "🇯🇵 日本自动",
+        "🇰🇷 韩国自动",
+        "🇸🇬 新加坡自动",
+        "🇺🇸 美国自动",
+        "🇪🇺 欧洲自动",
+        "🇭🇰 香港故转",
+        "🇼🇸 台湾故转",
+        "🇯🇵 日本故转",
+        "🇰🇷 韩国故转",
+        "🇸🇬 新加坡故转",
+        "🇺🇸 美国故转",
+        "🇪🇺 欧洲故转",
+        "🇭🇰 香港手动",
+        "🇼🇸 台湾手动",
+        "🇯🇵 日本手动",
+        "🇰🇷 韩国手动",
+        "🇸🇬 新加坡手动",
+        "🇺🇸 美国手动",
+        "🇪🇺 欧洲手动",
+        "🍁 其他手动",
+        "🔑 所有手动",
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "📲 Telegram",
+      "outbounds": [
+        "🚀 选择节点",
+        "⚡ 最快线路",
+        "🇭🇰 香港自动",
+        "🇼🇸 台湾自动",
+        "🇯🇵 日本自动",
+        "🇰🇷 韩国自动",
+        "🇸🇬 新加坡自动",
+        "🇺🇸 美国自动",
+        "🇪🇺 欧洲自动",
+        "🇭🇰 香港故转",
+        "🇼🇸 台湾故转",
+        "🇯🇵 日本故转",
+        "🇰🇷 韩国故转",
+        "🇸🇬 新加坡故转",
+        "🇺🇸 美国故转",
+        "🇪🇺 欧洲故转",
+        "🇭🇰 香港手动",
+        "🇼🇸 台湾手动",
+        "🇯🇵 日本手动",
+        "🇰🇷 韩国手动",
+        "🇸🇬 新加坡手动",
+        "🇺🇸 美国手动",
+        "🇪🇺 欧洲手动",
+        "🍁 其他手动",
+        "🔑 所有手动",
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "🎥 Netflix",
+      "outbounds": [
+        "🚀 选择节点",
+        "⚡ 最快线路",
+        "🇭🇰 香港自动",
+        "🇼🇸 台湾自动",
+        "🇯🇵 日本自动",
+        "🇰🇷 韩国自动",
+        "🇸🇬 新加坡自动",
+        "🇺🇸 美国自动",
+        "🇪🇺 欧洲自动",
+        "🇭🇰 香港故转",
+        "🇼🇸 台湾故转",
+        "🇯🇵 日本故转",
+        "🇰🇷 韩国故转",
+        "🇸🇬 新加坡故转",
+        "🇺🇸 美国故转",
+        "🇪🇺 欧洲故转",
+        "🇭🇰 香港手动",
+        "🇼🇸 台湾手动",
+        "🇯🇵 日本手动",
+        "🇰🇷 韩国手动",
+        "🇸🇬 新加坡手动",
+        "🇺🇸 美国手动",
+        "🇪🇺 欧洲手动",
+        "🍁 其他手动",
+        "🔑 所有手动",
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "🎬 Disney+",
+      "outbounds": [
+        "🚀 选择节点",
+        "⚡ 最快线路",
+        "🇭🇰 香港自动",
+        "🇼🇸 台湾自动",
+        "🇯🇵 日本自动",
+        "🇰🇷 韩国自动",
+        "🇸🇬 新加坡自动",
+        "🇺🇸 美国自动",
+        "🇪🇺 欧洲自动",
+        "🇭🇰 香港故转",
+        "🇼🇸 台湾故转",
+        "🇯🇵 日本故转",
+        "🇰🇷 韩国故转",
+        "🇸🇬 新加坡故转",
+        "🇺🇸 美国故转",
+        "🇪🇺 欧洲故转",
+        "🇭🇰 香港手动",
+        "🇼🇸 台湾手动",
+        "🇯🇵 日本手动",
+        "🇰🇷 韩国手动",
+        "🇸🇬 新加坡手动",
+        "🇺🇸 美国手动",
+        "🇪🇺 欧洲手动",
+        "🍁 其他手动",
+        "🔑 所有手动",
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "🎵 Spotify",
+      "outbounds": [
+        "🚀 选择节点",
+        "⚡ 最快线路",
+        "🇭🇰 香港自动",
+        "🇼🇸 台湾自动",
+        "🇯🇵 日本自动",
+        "🇰🇷 韩国自动",
+        "🇸🇬 新加坡自动",
+        "🇺🇸 美国自动",
+        "🇪🇺 欧洲自动",
+        "🇭🇰 香港故转",
+        "🇼🇸 台湾故转",
+        "🇯🇵 日本故转",
+        "🇰🇷 韩国故转",
+        "🇸🇬 新加坡故转",
+        "🇺🇸 美国故转",
+        "🇪🇺 欧洲故转",
+        "🇭🇰 香港手动",
+        "🇼🇸 台湾手动",
+        "🇯🇵 日本手动",
+        "🇰🇷 韩国手动",
+        "🇸🇬 新加坡手动",
+        "🇺🇸 美国手动",
+        "🇪🇺 欧洲手动",
+        "🍁 其他手动",
+        "🔑 所有手动",
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "🐟 漏网之鱼",
+      "outbounds": [
+        "🚀 选择节点",
+        "⚡ 最快线路",
+        "🇭🇰 香港自动",
+        "🇼🇸 台湾自动",
+        "🇯🇵 日本自动",
+        "🇰🇷 韩国自动",
+        "🇸🇬 新加坡自动",
+        "🇺🇸 美国自动",
+        "🇪🇺 欧洲自动",
+        "🇭🇰 香港故转",
+        "🇼🇸 台湾故转",
+        "🇯🇵 日本故转",
+        "🇰🇷 韩国故转",
+        "🇸🇬 新加坡故转",
+        "🇺🇸 美国故转",
+        "🇪🇺 欧洲故转",
+        "🇭🇰 香港手动",
+        "🇼🇸 台湾手动",
+        "🇯🇵 日本手动",
+        "🇰🇷 韩国手动",
+        "🇸🇬 新加坡手动",
+        "🇺🇸 美国手动",
+        "🇪🇺 欧洲手动",
+        "🍁 其他手动",
+        "🔑 所有手动",
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "🔗 官网: gotocmy.com",
+      "outbounds": [
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "ℹ️ 说明: 故轉 = 節點自動故障轉移",
+      "outbounds": [
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "ℹ️ 说明: 自动 = 自动優先最快節點",
+      "outbounds": [
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "💡 提示: 手动 = 手動選擇固定節點",
+      "outbounds": [
+        "DIRECT"
+      ]
+    },
+    {
+      "type": "trojan",
+      "tag": "🇸🇬 IPLC-gRPC｜AI-Prime [1.0]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇭🇰 IPLC-gRPC｜HongKong [1.0][家寬][Gemini]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇯🇵 IPLC-gRPC｜Japan [1.0][原生]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇯🇵 IPLC-gRPC｜JP Game&Media [3.0][家寬][限速]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇰🇷 IPLC-gRPC｜Korea [1.0][原生]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇸🇬 IPLC-gRPC｜Singapore [1.0][原生]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇼🇸 IPLC-gRPC｜Taiwan [1.0][家寬]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 IPLC-gRPC｜US-Home [10.0][家寬][限速]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 IPLC-gRPC｜USA [1.0][原生]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇷🇺 特殊｜俄羅斯-A [0.5][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇷🇺 特殊｜俄羅斯-B [0.5][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇨🇦 特殊｜加拿大-A [1.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇮🇳 特殊｜印度-A [1.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇮🇳 特殊｜印度尼西亞-A [1.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇹🇷 特殊｜土耳其-A [2.0][家寬][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "特殊｜墨西哥-A [1.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇧🇷 特殊｜巴西-A [3.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇩🇪 特殊｜德國-A [1.5][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇮🇹 特殊｜意大利-A [1.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇯🇵 特殊｜日本-A [3.0][gRPC][家寬]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "特殊｜沙特阿拉伯-A [1.0][原生]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇹🇭 特殊｜泰國-A [1.0][家寬][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇹🇭 特殊｜泰國-B [A-1.5][家寬][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇦🇺 特殊｜澳大利亞-A [1.5][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 特殊｜美國-A [5.0][gRPC][家寬]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇬🇧 特殊｜英國-A [1.5][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "特殊｜荷蘭-A [1.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇵🇭 特殊｜菲律宾-A [3.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇻🇳 特殊｜越南-A [1.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇦🇪 特殊｜迪拜-A [2.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇦🇷 特殊｜阿根廷-A [2.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇲🇾 特殊｜馬來西亞-A [2.0][原生][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇼🇸 直連｜台灣-01 [1.0][家寬][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇼🇸 直連｜台灣-02 [1.0][家寬][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇼🇸 直連｜台灣-03 [1.0][家寬][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇼🇸 直連｜台灣-04 [1.0][家寬][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇼🇸 直連｜台灣-05 [1.0][家寬][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇼🇸 直連｜台灣-06 [1.0][家寬][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇼🇸 直連｜台灣-07 [1.0][家寬][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇼🇸 直連｜台灣-08 [1.0][家寬][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇼🇸 直連｜台灣-09 [1.0][家寬][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇼🇸 直連｜台灣-10 [1.0][家寬][試用][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇸🇬 直連｜新加坡-01 [1.0][原生][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇸🇬 直連｜新加坡-02 [1.0][原生][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇯🇵 直連｜日本-01 [1.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇯🇵 直連｜日本-02 [1.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 直連｜美國-01 [1.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 直連｜美國-02 [1.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 直連｜美國-03 [2.0][原生]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 直連｜美國-04 [2.0][原生]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 直連｜美國-05 [2.0][gRPC][原生]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 直連｜美國-06 [2.0][gRPC][原生]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 直連｜美國-07 [1.5][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 直連｜美國-08 [1.5][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 直連｜美國-09 [1.5][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 直連｜美國-10 [1.5][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 直連｜美國-11 [1.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 直連｜美國-12 [1.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 直連｜美國-13 [1.5][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 直連｜美國-14 [1.5][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 直連｜美國-15 [1.5][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇺🇸 直連｜美國-16 [1.5][gRPC][原生]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇭🇰 直連｜香港-01 [1.0][家寬][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇭🇰 直連｜香港-02 [1.0][家寬][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇭🇰 直連｜香港-03 [1.0][gRPC][家寬]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇭🇰 直連｜香港-07 [1.0][家寬][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇭🇰 直連｜香港-08 [1.0][gRPC][家宽]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇭🇰 直連｜香港-09 [1.0][gRPC][家寬]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇭🇰 直連｜香港-10 [1.0][家寬][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇭🇰 直連｜香港-11 [1.0][家寬][試用][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "trojan",
+      "tag": "🇲🇾 直連｜馬來西亞-01 [1.0][gRPC]",
+      "server": "your-server.example.com",
+      "server_port": 443,
+      "password": "your-password-or-uuid",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-sni.example.com",
+        "alpn": [
+          "h2"
+        ]
+      },
+      "transport": {
+        "type": "grpc",
+        "service_name": "your-service-name"
+      }
+    },
+    {
+      "type": "direct",
+      "tag": "DIRECT"
+    }
+  ],
+  "route": {
+    "rules": [
+      {
+        "action": "sniff"
+      },
+      {
+        "protocol": "dns",
+        "action": "hijack-dns"
+      },
+      {
+        "clash_mode": "direct",
+        "outbound": "DIRECT"
+      },
+      {
+        "clash_mode": "global",
+        "outbound": "🚀 选择节点"
+      },
+      {
+        "ip_is_private": true,
+        "outbound": "DIRECT"
+      },
+      {
+        "rule_set": [
+          "秋风广告规则",
+          "anti_ad_domain"
+        ],
+        "action": "reject"
+      },
+      {
+        "rule_set": [
+          "private_ip",
+          "private_domain"
+        ],
+        "outbound": "DIRECT"
+      },
+      {
+        "rule_set": [
+          "download_domain"
+        ],
+        "outbound": "📥 下载软件"
+      },
+      {
+        "rule_set": [
+          "ai"
+        ],
+        "outbound": "🤖 AI平台"
+      },
+      {
+        "rule_set": [
+          "github_domain"
+        ],
+        "outbound": "🐙 GitHub"
+      },
+      {
+        "rule_set": [
+          "youtube_domain"
+        ],
+        "outbound": "📹 YouTube"
+      },
+      {
+        "rule_set": [
+          "google_domain"
+        ],
+        "outbound": "📹 Google"
+      },
+      {
+        "rule_set": [
+          "bilibili_domain"
+        ],
+        "outbound": "🅱️ 哔哩哔哩"
+      },
+      {
+        "rule_set": [
+          "onedrive_domain"
+        ],
+        "outbound": "☁️ OneDrive"
+      },
+      {
+        "rule_set": [
+          "microsoft_domain"
+        ],
+        "outbound": "Ⓜ️ Microsoft"
+      },
+      {
+        "rule_set": [
+          "appletv_domain"
+        ],
+        "outbound": "📺 Apple TV"
+      },
+      {
+        "rule_set": [
+          "apple_domain"
+        ],
+        "outbound": "🍎 Apple"
+      },
+      {
+        "rule_set": [
+          "tiktok_domain"
+        ],
+        "outbound": "🎼 TikTok"
+      },
+      {
+        "rule_set": [
+          "twitter_domain"
+        ],
+        "outbound": "🐦 Twitter"
+      },
+      {
+        "rule_set": [
+          "telegram_domain"
+        ],
+        "outbound": "📲 Telegram"
+      },
+      {
+        "rule_set": [
+          "netflix_domain"
+        ],
+        "outbound": "🎥 Netflix"
+      },
+      {
+        "rule_set": [
+          "disney_domain"
+        ],
+        "outbound": "🎬 Disney+"
+      },
+      {
+        "rule_set": [
+          "spotify_domain"
+        ],
+        "outbound": "🎵 Spotify"
+      },
+      {
+        "rule_set": [
+          "steam_domain",
+          "epic_domain",
+          "ea_domain",
+          "blizzard_domain",
+          "ubisoft_domain",
+          "nintendo_domain",
+          "playstation_domain",
+          "xbox_domain"
+        ],
+        "outbound": "🎮 游戏平台"
+      },
+      {
+        "rule_set": [
+          "google_ip"
+        ],
+        "outbound": "📹 Google"
+      },
+      {
+        "rule_set": [
+          "apple_ip"
+        ],
+        "outbound": "🍎 Apple"
+      },
+      {
+        "rule_set": [
+          "netflix_ip"
+        ],
+        "outbound": "🎥 Netflix"
+      },
+      {
+        "rule_set": [
+          "telegram_ip"
+        ],
+        "outbound": "📲 Telegram"
+      },
+      {
+        "rule_set": [
+          "twitter_ip"
+        ],
+        "outbound": "🐦 Twitter"
+      },
+      {
+        "rule_set": [
+          "geolocation-!cn"
+        ],
+        "outbound": "🐟 漏网之鱼"
+      },
+      {
+        "rule_set": [
+          "cn_domain",
+          "cn_ip"
+        ],
+        "outbound": "🇨🇳 中国大陆"
+      }
+    ],
+    "rule_set": [
+      {
+        "tag": "download_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-game-platforms-download.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "秋风广告规则",
+        "type": "remote",
+        "format": "source",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWAvenue-Ads-Rule-Singbox.json",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "private_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/private.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "ai",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-ai-!cn.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "github_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/github.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "youtube_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/youtube.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "google_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/google.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "onedrive_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/onedrive.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "microsoft_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/microsoft.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "appletv_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/apple-tvplus.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "apple_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/apple.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "tiktok_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/tiktok.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "twitter_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/twitter.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "telegram_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/telegram.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "netflix_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/netflix.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "disney_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/disney.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "spotify_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/spotify.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "steam_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/steam.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "epic_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/epicgames.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "ea_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/ea.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "blizzard_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/blizzard.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "ubisoft_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/ubisoft.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "nintendo_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/nintendo.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "playstation_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/playstation.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "xbox_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/xbox.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "bilibili_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/bilibili.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "geolocation-!cn",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/geolocation-!cn.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "cn_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "anti_ad_domain",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/privacy-protection-tools/anti-ad.github.io/master/docs/anti-ad-sing-box.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "apple_ip",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo-lite/geoip/apple.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "private_ip",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/private.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "google_ip",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/google.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "telegram_ip",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/telegram.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "twitter_ip",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/twitter.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "netflix_ip",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/netflix.srs",
+        "update_interval": "86400s"
+      },
+      {
+        "tag": "cn_ip",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/cn.srs",
+        "update_interval": "86400s"
+      }
+    ],
+    "final": "🐟 漏网之鱼",
+    "auto_detect_interface": true,
+    "default_http_client": "rule-set-direct",
+    "default_domain_resolver": "dns_local"
+  },
+  "experimental": {
+    "clash_api": {
+      "external_controller": "127.0.0.1:9090",
+      "external_ui": "ui",
+      "external_ui_download_url": "https://gh-proxy.com/https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip",
+      "secret": "",
+      "default_mode": "rule"
+    },
+    "cache_file": {
+      "enabled": true,
+      "store_fakeip": true
+    }
+  }
+}
