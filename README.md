@@ -549,6 +549,7 @@ ip -6 route              # 无 default 路由
       { "tag": "dns_tailscale", "type": "https", "server": "223.5.5.5", "path": "/dns-query" }
     ],
     "rules": [
+      { "query_type": ["AAAA"], "domain_suffix": ["tailscale.com", "tailscale.io"], "action": "reject" },
       { "domain_suffix": ["tailscale.com", "tailscale.io"], "server": "dns_tailscale" }
     ]
   }
@@ -558,12 +559,12 @@ ip -6 route              # 无 default 路由
 为什么这是方案 1 的最优解（均经 `sing-box merge` / `ip rule` / 实机解析验证）：
 
 1. **零耦合、不被订阅/模板更新覆盖**：`-C /etc/sing-box` 按字典序合并目录下所有 JSON；以后重生成/覆盖 `config.json`，drop-in 纹丝不动。单独定义专属 tag `dns_tailscale`（阿里 DoH `223.5.5.5` 直连）——实测 `controlplane / login / derp16d / log` 四个 tailscale 域名均秒解且无污染（返回 `192.200.0.x`、`192.73.x.x`、`199.165.x.x` 等真实公网 IP，而非 `198.18.x.x` 假地址）；即便以后换模板把 `dns_direct` 改名或删掉，也不会报错。
-2. **`00-` 前缀把规则顶到 `dns.rules` 最前**（`sing-box merge -C` 实测顺序：`0:tailscale → 1:广告reject → 2/3:clash_mode → 4:AAAA拒绝 → … → 7:fakeip`），一举解决四个隐患：
+2. **`00-` 前缀把规则顶到 `dns.rules` 最前**（`sing-box merge -C` 实测顺序：`0:tailscale AAAA拒绝 → 1:tailscale 走 dns_tailscale → 2:广告reject → 3/4:clash_mode → 5:cn/private AAAA拒绝 → … → 7:fakeip`），一举解决四个隐患：
    - 排在 `dns_fakeip` 之前：永远返回真实 IP，不再掉进 fake-IP 路由黑洞；
    - 排在广告规则（秋风广告规则 / anti_ad_domain）之前：防止 `log.tailscale.com` / `log.tailscale.io` 被误拦；
    - 排在 `clash_mode: global` 之前：即便切全局代理、甚至代理节点挂了，Tailscale 仍稳定直连解析，完全解耦于代理可用性；
-   - 排在 AAAA 拒绝规则之前：完整保留 IPv6 解析（利于运营商原生 IPv6 下的 P2P 直连）。
-3. **不动 `route.rules`，动静分离最自然**：tailscaled 自带 `fwmark 0x80000`（`ip rule` 优先级 5210，先于 sing-box 的 9001）→ 绕过 tun0 走物理网卡直连，P2P 打洞完好、延迟最低、不耗代理流量；浏览器访问 `login.tailscale.com` 仍走 tun0 → `sniff` 识别 SNI → 走代理（登录/控制台更稳）。
+   - **显式拒绝 tailscale 域名的 AAAA、只回 IPv4**：本机无全局 IPv6（见「国内站 IPv6」那条记录），浏览器/curl 等程序优先 IPv6 就会 `ERR_CONNECTION_CLOSED`；drop-in 用 `query_type: AAAA → reject` 先拦掉 IPv6，让客户端回退 IPv4。tailscaled 自己能感知无 IPv6 回退，浏览器不会，所以这条是给浏览器/控制台访问用的。
+3. **不动 `route.rules`，动静分离最自然**：tailscaled 自带 `fwmark 0x80000`（`ip rule` 优先级 5210，先于 sing-box 的 9001）→ 绕过 tun0 走物理网卡直连，P2P 打洞完好、延迟最低、不耗代理流量；浏览器访问 `login.tailscale.com` 走 tun0 → `sniff` 识别 SNI → 走代理（实测 IPv4 正常 302）。主站 `tailscale.com`（托管 Vercel）经代理会被 reset，若需访问主站，见 5.2 第 4 条。
 4. **现有路由排除已满足**：tun 入站已配 `route_exclude_address: ["100.64.0.0/10", "fd7a:115c:a1e0::/48", "172.16.0.0/12"]` + `strict_route: false`；Tailscale 的 table 52（优先级 5270）高于 sing-box 的 table 2022（9000），接收其他节点的子网路由也会自动优先走 tailscale0。
 
 **仓库配套**：`00-tailscale.json` 已纳入仓库，`deploy.sh` 部署时会一并 `install` 到 `/etc/sing-box/`，换机/重建不丢。
@@ -583,6 +584,7 @@ ip -6 route              # 无 default 路由
    ```
    `cache.db` 不必清：fake-IP 缓存只对命中 `dns_fakeip` server 的查询生效，drop-in 已把 tailscale 域名路由到 `dns_tailscale`，根本碰不到。
 3. **可选扩展**：以后新增自建 DERP / Headscale 域名，直接在 `00-tailscale.json` 的 `domain_suffix` 追加即可；若偶尔去到屏蔽 Tailscale 控制面的网络，临时给 tailscaled 加 `HTTPS_PROXY=http://127.0.0.1:7890`（平时不建议加）。
+4. **主站 `tailscale.com` 经代理不通（可选处理）**：主站托管在 Vercel（`76.76.21.x`），本机经代理访问会被 reset（`ERR_CONNECTION_CLOSED`），但 `login.tailscale.com`（`192.200.0.x`）经代理 IPv4 正常。若需要访问主站，可在 `config.json` 的 `route.rules`（`sniff` 之后、`ip_is_private` 之后）加一条 `{"domain_suffix": ["tailscale.com", "tailscale.io"], "outbound": "DIRECT"}`，让浏览器直连；但这会与「动静分离」冲突、且需写进生成器 `clash2singbox.py` 才能持久，故默认未加，按需取舍。
 
 #### 5.3 验证结果
 
