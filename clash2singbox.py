@@ -257,6 +257,12 @@ def convert_clash_to_singbox(
         {"clash_mode": "direct", "outbound": "DIRECT"},
         {"clash_mode": "global", "outbound": main_selector},
         {"ip_is_private": True, "outbound": "DIRECT"},
+        # Tailscale control plane must bypass the proxy (DIRECT) and be resolved
+        # with real DNS, otherwise fake-IP hijacks controlplane.tailscale.com and
+        # registration times out (NoState / "context deadline exceeded").
+        # Do NOT add ts.net here: MagicDNS resolves only via Tailscale's own
+        # 100.100.100.100, which is already excluded from the TUN.
+        {"domain_suffix": ["tailscale.com", "tailscale.io"], "outbound": "DIRECT"},
     ]
 
     final_outbound = main_selector
@@ -376,6 +382,13 @@ def convert_clash_to_singbox(
             {"query_type": ["AAAA"], "rule_set": direct_dns_sets, "action": "reject"}
         )
         dns_rules.append({"rule_set": direct_dns_sets, "server": "dns_direct"})
+
+    # Tailscale control plane: resolve tailscale.com / tailscale.io via dns_direct
+    # (real IPs) instead of fake-IP, so sing-box's fake-IP doesn't hijack
+    # controlplane.tailscale.com. Do NOT add ts.net here — MagicDNS (.ts.net) is
+    # only resolvable via Tailscale's own 100.100.100.100, already excluded from
+    # the TUN via route_exclude_address.
+    dns_rules.append({"domain_suffix": ["tailscale.com", "tailscale.io"], "server": "dns_direct"})
 
     if enable_tun:
         dns_servers.append(
