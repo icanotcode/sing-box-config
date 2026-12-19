@@ -64,13 +64,6 @@
         "server": "dns_direct"
       },
       {
-        "domain_suffix": [
-          "tailscale.com",
-          "tailscale.io"
-        ],
-        "server": "dns_direct"
-      },
-      {
         "query_type": [
           "A",
           "AAAA"
@@ -2441,13 +2434,6 @@
       },
       {
         "ip_is_private": true,
-        "outbound": "DIRECT"
-      },
-      {
-        "domain_suffix": [
-          "tailscale.com",
-          "tailscale.io"
-        ],
         "outbound": "DIRECT"
       },
       {

@@ -1,0 +1,21 @@
+{
+  "dns": {
+    "servers": [
+      {
+        "tag": "dns_tailscale",
+        "type": "https",
+        "server": "223.5.5.5",
+        "path": "/dns-query"
+      }
+    ],
+    "rules": [
+      {
+        "domain_suffix": [
+          "tailscale.com",
+          "tailscale.io"
+        ],
+        "server": "dns_tailscale"
+      }
+    ]
+  }
+}

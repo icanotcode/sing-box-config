@@ -17,6 +17,7 @@
 
 ```
 .
+├── 00-tailscale.json         # Tailscale DNS drop-in（-C 目录合并，00- 排在 config.json 前）
 ├── clash2singbox.py          # Clash YAML → sing-box JSON 转换器
 ├── config.json               # 当前生效配置的副本（某次生成/修改后的快照）
 ├── deploy.sh                 # 校验、安装到 /etc/sing-box、重启服务、处理 rp_filter
@@ -152,7 +153,7 @@ Chrome 侧验证（可选）：
 | `ufw reload` 后网络整体超时、sing-box 日志大量 i/o timeout | `/etc/ufw/sysctl.conf` 的 `rp_filter=1` 被 UFW 重新应用；运行 `sudo ./deploy.sh` 或 `sysctl -w net.ipv4.conf.all.rp_filter=2` 与 `default` 均可恢复，脚本已持久化处理（见第三部分 3.5） |
 | Windows VM 的 `127.0.0.1:8006` 打不开或登录反复弹窗 | 8006 是 dockur/windows 的 noVNC，不是 Proxmox；登录问题多半是用户名输错或容器未启动（`restart: "no"`），见第四部分 |
 | Windows VM 下载卡在 0 字节 / 容器内访问外网全部 `connection refused` | 微软分流默认 DIRECT 或 Docker SNAT + TUN 回程冲突；见第四部分 4.2 |
-| Tailscale `NoState` / 连不上协调服务器（`register request ... context deadline exceeded`） | sing-box fake-IP 劫持了 `controlplane.tailscale.com`；把 `tailscale.com`/`tailscale.io` 走 `dns_direct` + `DIRECT`（已固化进 `clash2singbox.py`），见第二部分「Tailscale 无法连接」 |
+| Tailscale `NoState` / 连不上协调服务器（`register request ... context deadline exceeded`） | sing-box fake-IP 劫持了 `controlplane.tailscale.com`；用独立 drop-in `00-tailscale.json` 把 `tailscale.com`/`tailscale.io` 走 `dns_tailscale`（真实解析），见第二部分「Tailscale 无法连接」 |
 
 > 说明：`sing-box check` 只做语法校验，不下载 rule-set、不创建 TUN，不能替代一次实际的 `deploy.sh` 或启动验证。
 
@@ -535,46 +536,70 @@ ip -6 route              # 无 default 路由
 
 ### 5. 修复与验证
 
-#### 5.1 修复内容（两处规则，已固化进 `clash2singbox.py`）
+#### 5.1 修复内容（最终形态：独立 drop-in `00-tailscale.json`，只修 DNS）
 
-DNS 规则（在 `dns_fakeip` 那条规则之前插入）：
+> 演进：最初直接在 `config.json` + 生成器 `clash2singbox.py` 里加了两条规则（DNS `dns_direct` + 路由 `DIRECT`）。实测发现**路由 `DIRECT` 是多余的**（tailscaled 自带 `fwmark 0x80000` 已绕过 tun0 直连），且改 `config.json`/生成器会与订阅更新耦合。最终收敛为**独立 drop-in 文件、只修 DNS、不动路由**。
 
-```json
-{
-  "domain_suffix": ["tailscale.com", "tailscale.io"],
-  "server": "dns_direct"
-},
-```
-
-路由规则（在 `ip_is_private` 那条规则之后插入）：
+**不要改 `config.json`**，而是新建 `/etc/sing-box/00-tailscale.json`（`sing-box check -C` 已实测合并合法）：
 
 ```json
 {
-  "domain_suffix": ["tailscale.com", "tailscale.io"],
-  "outbound": "DIRECT"
-},
+  "dns": {
+    "servers": [
+      { "tag": "dns_tailscale", "type": "https", "server": "223.5.5.5", "path": "/dns-query" }
+    ],
+    "rules": [
+      { "domain_suffix": ["tailscale.com", "tailscale.io"], "server": "dns_tailscale" }
+    ]
+  }
+}
 ```
 
-> 注意：**不要**把 `ts.net` 加进 DNS 直连。`.ts.net` 是 Tailscale 的 MagicDNS 专用命名空间，只有 Tailscale 自己的 `100.100.100.100` 能解析，公共 DNS 不认识；而且 `100.100.100.100` 落在 `100.64.0.0/10`，已被 `route_exclude_address` 排除，本就不该（也无需）交给 sing-box 处理。
+为什么这是方案 1 的最优解（均经 `sing-box merge` / `ip rule` / 实机解析验证）：
 
-> 这两条已同步固化进生成器 `clash2singbox.py`（路由规则加在 `ip_is_private` 之后、DNS 规则加在 `dns_fakeip` 之前），用 `deploy.sh "<订阅源>"` 重新生成也不会丢。
+1. **零耦合、不被订阅/模板更新覆盖**：`-C /etc/sing-box` 按字典序合并目录下所有 JSON；以后重生成/覆盖 `config.json`，drop-in 纹丝不动。单独定义专属 tag `dns_tailscale`（阿里 DoH `223.5.5.5` 直连）——实测 `controlplane / login / derp16d / log` 四个 tailscale 域名均秒解且无污染（返回 `192.200.0.x`、`192.73.x.x`、`199.165.x.x` 等真实公网 IP，而非 `198.18.x.x` 假地址）；即便以后换模板把 `dns_direct` 改名或删掉，也不会报错。
+2. **`00-` 前缀把规则顶到 `dns.rules` 最前**（`sing-box merge -C` 实测顺序：`0:tailscale → 1:广告reject → 2/3:clash_mode → 4:AAAA拒绝 → … → 7:fakeip`），一举解决四个隐患：
+   - 排在 `dns_fakeip` 之前：永远返回真实 IP，不再掉进 fake-IP 路由黑洞；
+   - 排在广告规则（秋风广告规则 / anti_ad_domain）之前：防止 `log.tailscale.com` / `log.tailscale.io` 被误拦；
+   - 排在 `clash_mode: global` 之前：即便切全局代理、甚至代理节点挂了，Tailscale 仍稳定直连解析，完全解耦于代理可用性；
+   - 排在 AAAA 拒绝规则之前：完整保留 IPv6 解析（利于运营商原生 IPv6 下的 P2P 直连）。
+3. **不动 `route.rules`，动静分离最自然**：tailscaled 自带 `fwmark 0x80000`（`ip rule` 优先级 5210，先于 sing-box 的 9001）→ 绕过 tun0 走物理网卡直连，P2P 打洞完好、延迟最低、不耗代理流量；浏览器访问 `login.tailscale.com` 仍走 tun0 → `sniff` 识别 SNI → 走代理（登录/控制台更稳）。
+4. **现有路由排除已满足**：tun 入站已配 `route_exclude_address: ["100.64.0.0/10", "fd7a:115c:a1e0::/48", "172.16.0.0/12"]` + `strict_route: false`；Tailscale 的 table 52（优先级 5270）高于 sing-box 的 table 2022（9000），接收其他节点的子网路由也会自动优先走 tailscale0。
 
-#### 5.2 验证结果
+**仓库配套**：`00-tailscale.json` 已纳入仓库，`deploy.sh` 部署时会一并 `install` 到 `/etc/sing-box/`，换机/重建不丢。
+
+> 注意：**不要**把 `ts.net` 加进 drop-in 的 `domain_suffix`。`.ts.net` 是 Tailscale 的 MagicDNS 专用命名空间，只有 Tailscale 自己的 `100.100.100.100` 能解析，公共 DNS 不认识；且 `100.100.100.100` 落在 `100.64.0.0/10`（已被 `route_exclude_address` 排除），本就不该（也无需）交给 sing-box 处理。
+
+#### 5.2 运维注意点
+
+1. **MagicDNS 共存前提**：Tailscale Admin Console → DNS 保持关闭「Override local DNS」，让 tailscale0 只接管 `~<tailnet>.ts.net`（Split DNS），不与 tun0 抢全局默认 DNS（`~.`）。
+2. **生效后必须清缓存**（写入 drop-in 后按顺序执行）：
+   ```bash
+   sing-box check -C /etc/sing-box            # 校验合并后的配置
+   sudo systemctl restart sing-box            # 新文件需 restart 才能被目录模式扫描到
+   sudo resolvectl flush-caches               # 清掉 systemd-resolved 缓存的旧 fake-IP
+   sudo systemctl restart tailscaled
+   getent ahosts controlplane.tailscale.com   # 应返回 192.200.0.x 真实 IP，而非 198.18.x.x
+   ```
+   `cache.db` 不必清：fake-IP 缓存只对命中 `dns_fakeip` server 的查询生效，drop-in 已把 tailscale 域名路由到 `dns_tailscale`，根本碰不到。
+3. **可选扩展**：以后新增自建 DERP / Headscale 域名，直接在 `00-tailscale.json` 的 `domain_suffix` 追加即可；若偶尔去到屏蔽 Tailscale 控制面的网络，临时给 tailscaled 加 `HTTPS_PROXY=http://127.0.0.1:7890`（平时不建议加）。
+
+#### 5.3 验证结果
 
 - 修复前：`BackendState=NoState`、`Health` 两条报错、`Self.Online=false`、无 Tailscale IP。
 - 修复后：`BackendState=Running`、`Health=[]`（空）、`Self.Online=true`、获得 Tailscale IP（IPv4 + IPv6 `fd7a::`）。
 - `getent ahostsv4 controlplane.tailscale.com` 从 `198.18.x.x` 变成真实公网 IP。
 - `tailscaled` 日志：`RegisterReq: got response; machineAuthorized=true`、`magicsock: derp-7 connected`、`netmap: got new dial plan from control`。
 - 代理不受影响：`systemctl is-active sing-box` → active，普通翻网正常。
-- 全程用 `systemctl reload`（HUP 热重载）而非重启，网络未中断。
+- 最终用 `deploy.sh` 部署（内含 `restart`，新 drop-in 文件需重启才能被目录模式扫描到）；`resolvectl flush-caches` + `restart tailscaled` 后验证通过。
 
 ### 6. 经验与预防
 
 1. **fake-IP 劫持的边界**：`route_exclude_address` 排除 `100.64.0.0/10` 只保护「节点互访」，**不保护协调服务器（控制面）**。要让 Tailscale 与 TUN 代理共存，必须显式把 `tailscale.com` / `tailscale.io` 从 fake-IP 与代理路径里拉出来走直连。
-2. **改生成器，别只改 `config.json`**：上面两条规则只有写进 `clash2singbox.py` 才持久（本仓库的硬约束，见第三部分 3.6）。本次已同步固化。
+2. **用独立 drop-in，别改 `config.json`/生成器**：规则放在 `00-tailscale.json` 里零耦合，任何订阅/模板更新都不覆盖；也不要重复在 `config.json` 或 `clash2singbox.py` 里再写一份（会冗余，且路由 `DIRECT` 本就多余）。
 3. **`ts.net` 不要交给公共 DNS**：见 5.1。
-4. **验证要「开着代理」做**：停掉 sing-box 能登录只能证明「直连这条路通」；最终要确认「开着 sing-box + 直连规则」时 `tailscale down/up` 依然成功，才算彻底。
-5. **改 sing-box 用 `reload`（HUP）而非 `restart`** 可避免瞬断；但若 HUP 没热应用 DNS 规则（`getent` 仍返回 `198.18.x.x`），需改用 `restart`。
+4. **验证要「开着代理」做**：停掉 sing-box 能登录只能证明「直连这条路通」；最终要确认「开着 sing-box + drop-in」时 `tailscale down/up` 依然成功，才算彻底。
+5. **新增 drop-in 文件后必须 `restart`**（目录模式下新文件不会被 HUP reload 扫描到）；只有改的是既有文件内容时才可 `reload`。若 `getent` 仍返回 `198.18.x.x`，说明没生效，`restart` + `resolvectl flush-caches` 重来。
 
 ### 7. 附录：复现 / 验证命令
 
@@ -702,6 +727,7 @@ tailscale ping -c 3 <peer>
 | 必须以 root 运行（`sudo`/`pkexec`）；`DIR` 用 `readlink -f "${BASH_SOURCE[0]}"` 解析 | 脚本要写 `/etc/sing-box`、`/etc/ufw`、`sysctl`、重启 systemd；软链接/任意目录/任意用户可迁移 |
 | `deploy.sh <订阅源>`：临时文件生成 → `sing-box check` → **回写 `Work/config.json`（保留原 owner/group/mode）** → 安装 `/etc/sing-box/config.json` | 踩坑：旧版只装 `/etc` 后删临时文件；之后一次不带参数的 `deploy.sh` 会用旧快照覆盖新订阅 |
 | `deploy.sh`（无参数）：直接校验并部署当前 `config.json` | 用来部署手工修改/当前快照；与带参数行为不冲突 |
+| 若存在 `00-tailscale.json`，一并 `install` 到 `/etc/sing-box/00-tailscale.json` | Tailscale DNS drop-in（`-C` 目录合并，`00-` 排在 `config.json` 前）；换机/重建不丢，见第二部分「Tailscale 无法连接」 |
 | 处理 `rp_filter=2`（UFW 文件优先，否则 sysctl.d drop-in），原子写入并保留权限，立即 `sysctl -w` 生效 | 见 3.3；`ufw reload` 会重置 `rp_filter`。原子写入用 `mkstemp` + `os.fdopen` + `flush` + `fsync` + `os.replace`，避免 short write/重复 close |
 | 安装后 `systemctl enable --quiet sing-box`，再 `systemctl restart sing-box` | 旧版 `enable --now` 后紧跟 `restart` 会首次拉起两次；改为 enable 后单独 restart |
 | 重启后等待 `tun0` 地址出现再输出摘要（tun 地址、`rp_filter`、代理/UI 地址） | `systemctl restart` 成功不代表 TUN 已就绪；同时让部署结果可一眼检查 |
