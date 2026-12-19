@@ -152,6 +152,7 @@ Chrome 侧验证（可选）：
 | `ufw reload` 后网络整体超时、sing-box 日志大量 i/o timeout | `/etc/ufw/sysctl.conf` 的 `rp_filter=1` 被 UFW 重新应用；运行 `sudo ./deploy.sh` 或 `sysctl -w net.ipv4.conf.all.rp_filter=2` 与 `default` 均可恢复，脚本已持久化处理（见第三部分 3.5） |
 | Windows VM 的 `127.0.0.1:8006` 打不开或登录反复弹窗 | 8006 是 dockur/windows 的 noVNC，不是 Proxmox；登录问题多半是用户名输错或容器未启动（`restart: "no"`），见第四部分 |
 | Windows VM 下载卡在 0 字节 / 容器内访问外网全部 `connection refused` | 微软分流默认 DIRECT 或 Docker SNAT + TUN 回程冲突；见第四部分 4.2 |
+| Tailscale `NoState` / 连不上协调服务器（`register request ... context deadline exceeded`） | sing-box fake-IP 劫持了 `controlplane.tailscale.com`；把 `tailscale.com`/`tailscale.io` 走 `dns_direct` + `DIRECT`（已固化进 `clash2singbox.py`），见第二部分「Tailscale 无法连接」 |
 
 > 说明：`sing-box check` 只做语法校验，不下载 rule-set、不创建 TUN，不能替代一次实际的 `deploy.sh` 或启动验证。
 
@@ -464,6 +465,126 @@ ip -6 route              # 无 default 路由
 2. **"时好时坏"不一定是节点/配置抖动**：客户端 IPv6/IPv4 选择是随机的，表现就是间歇性。先确认 DNS 是否同时回了 A 和 AAAA。
 3. **精细化优于全局开关**：本方案只对国内域名收 IPv6；顶层 `dns.strategy: ipv4_only` 会把代理 fake-IP 的 IPv6 也一起关掉，更粗放、有回归风险。
 4. 判断本机是否有 IPv6：`ip -6 addr` / `ip -6 route`；判断网络是否真没 IPv6 前缀：看 `ip -6 route` 里有没有 `proto ra` 的 `240x::/64` 路由。
+
+---
+
+## 问题记录：Tailscale 无法连接（sing-box fake-IP 劫持控制面）
+
+- 日期：2026-12-19（Asia/Shanghai）
+- 环境：Linux（Omarchy / Arch 系）、sing-box `1.14.7`（TUN + fake-IP）、独立 `tailscaled`（官方守护进程）
+- 影响：`tailscale status` 报 `NoState`（未登录），健康检查报「无法连接协调服务器」+「登录失败：`register request ... context deadline exceeded`」，整个 Tailnet 不可用
+- 状态：**已修复并验证**
+
+### 1. 现象
+
+1. `tailscale status` 显示 `NoState`，本机没有 Tailscale IP，也看不到任何 peer。
+2. 健康检查两条报错：无法连接协调服务器；登录失败（`register request: Post "https://controlplane.tailscale.com/machine/register" ... context deadline exceeded`）。
+3. `tailscaled` 服务本身 `active`（在运行），日志约每 30s 重试注册一次，每次都超时。
+4. 同期 sing-box 代理与普通上网正常，看起来「只有 Tailscale 坏了」。
+
+### 2. 结论（根因）
+
+**根因：sing-box 以 TUN + fake-IP 模式运行，接管了整机 DNS 和流量。Tailscale 的协调服务器 `controlplane.tailscale.com` 被 fake-IP 解析成 `198.18.x.x`（假地址），其控制面流量被强行送进代理出站，这条路对 tailscaled 不通，注册请求反复超时，于是始终登录不上。**
+
+链条：
+
+1. sing-box 开启 `auto_route` + `dns_fakeip`（`198.18.0.0/16`），`hijack-dns` 接管所有 DNS。
+2. `controlplane.tailscale.com` 是国外域名，不在 `private_domain` / `cn_domain` 直连规则内，命中兜底 fake-IP 规则，返回 `198.18.x.x`。
+3. tailscaled 连 `198.18.x.x:443`，流量进 TUN 后被 sing-box 按域名送进兜底代理出站。
+4. 代理这条路对 tailscaled 的控制面连接不通（tailscaled 先试 Noise/UDP 拨号失败，日志 `forcing port 443 dial due to recent noise dial`，退回 443 仍超时），注册请求 `context deadline exceeded`。
+5. 本机 `route_exclude_address` 已经排除了 `100.64.0.0/10`（Tailscale 的 CGNAT 网段），但那只保护「节点间互访」，**不覆盖协调服务器（控制面）**，所以注册这一步过不去。
+
+关键点：**不是 Tailscale 坏了，也不是网络坏了，是 sing-box 的 fake-IP 劫持把 Tailscale 的控制面流量送进了错误的路径。**（此前第三部分 3.2 的网段规划只考虑了 IP 层的 `100.64.0.0/10` 排除，这次漏的是**控制面域名**会被 fake-IP 劫持。）
+
+### 3. 关键证据
+
+1. `tailscale status --json`：`BackendState=NoState`、`Self.Online=false`、`Health` 两条报错。
+2. `getent ahostsv4 controlplane.tailscale.com` 返回 `198.18.x.x`（sing-box fake-IP 网段），而不是真实公网 IP。
+3. `ip rule` 显示 sing-box 的 TUN（`198.19.0.1/30`）用 `lookup 2022` 接管所有流量；`resolvectl status` 显示 tun0 以 `~.` 路由域接管 DNS。
+4. `tailscaled` 日志反复出现 `control: controlhttp: forcing port 443 dial due to recent noise dial` + `register request ... context deadline exceeded`。
+5. **决定性验证**：临时 `systemctl stop sing-box` 后 `tailscale up` 立即登录成功；重新启动 sing-box 又回到无法连接。坐实根因就是 sing-box 劫持。
+
+### 4. 方案对比（为什么最终选「方案 1：DNS 排除」）
+
+前提说明：这只影响「Tailscale 控制面（协调/注册/DERP 映射）」。节点间互访走 `100.64.0.0/10`，已被 `route_exclude_address` 排除，不受影响。
+
+#### 方案 1：DNS + 路由「排除」（把 Tailscale 域名拉出 fake-IP，走直连）—— ✅ 采用
+
+- 做法：DNS 规则里给 `tailscale.com` / `tailscale.io` 走 `dns_direct`（真实解析）；路由规则里给这两个域走 `DIRECT`。
+- 优点：外科手术式，只动 Tailscale 相关域名，其余分流/翻墙完全不变；改动小、可回滚；完整保留独立 tailscaled 的能力（Serve/Funnel、Tailscale SSH、netcheck、官方 CLI 等）。
+- 缺点：依赖「控制面在国内可直连」这一前提（本机已验证可直连）；域名级路由规则依赖 SNI 嗅探（Tailscale 的控制面 HTTPS / DERP 都带 SNI，可命中）。
+- 结论：对「把 Tailscale 当系统级组网基础设施」的需求，这是代价最小、能力保留最完整的方案。
+
+#### 方案 2：停用 fake-IP（全局改真实解析）
+
+- 做法：去掉 `dns_fakeip`，DNS 全部改成真实解析（redir-host 风格）。
+- 优点：从根上消灭「fake-IP 劫持」这一类问题，Tailscale 和所有直连域名都拿真实 IP。
+- 缺点：改动大、影响面广；本仓库靠 fake-IP 做域名分流与防污染，去掉后需重新验证防污染/域名分流效果，风险高，还要同步改生成器。
+- 结论：不采用——为修一个 Tailscale 动整个 DNS 架构不划算。
+
+#### 方案 3：用 sing-box 内置 tailscale endpoint 替代独立 tailscaled
+
+- 做法：sing-box 1.14 已内置 Tailscale 支持，可当一条出站/endpoint 使用，少一个系统服务、少一张 TUN 网卡。
+- 缺点（结合本机环境，损失/退化严重）：
+  1. **完全缺失**：Tailscale Serve & Funnel、Taildrive、Tailnet Lock、App Connectors、Shields Up / 主机防火墙联动、多账号快速切换（`tailscale switch`）、姿态检查与策略管理（Posture Checking / syspolicy）、官方 Web UI / 托盘 / LocalAPI（`tailscale` CLI 与依赖 `/run/tailscale/tailscaled.sock` 的桌面插件全部失效）。
+  2. **能力打折**：sing-box 服务以受限用户运行（非 root），Tailscale SSH 无法提权切换登录用户；Taildrop 文件归属变成服务用户，使用习惯变差；改 `exit_node` / `advertise_routes` / `accept_routes` 都要改 `config.json` 并重载/重启 sing-box，会瞬断所有代理连接，失去独立热切换。
+  3. **架构损失**：默认不建 `tailscale0` 网卡（程序无法 bind 到 Tailscale IP，`tcpdump -i tailscale0` / `ping` / `tailscale wait` 等系统级工具失效）；缺 `tailscale netcheck` / `dns status` / `whois` / `nc` / `metrics` / `debug` 等深度排错手段；**sing-box 与 Tailscale 生命周期绑定**——sing-box 崩了或配置写错一个逗号，Tailscale 一起断，失去「远程 SSH 救砖」通道。
+- 结论：不采用——对「需要独立稳定、随时 SSH 救砖、用官方 CLI / Serve / netcheck」的用法是明显降级。只有当 Tailscale 只是当作 sing-box 的一条普通线路、且不在乎上述特性时才值得考虑。
+
+**最终：方案 1。**
+
+### 5. 修复与验证
+
+#### 5.1 修复内容（两处规则，已固化进 `clash2singbox.py`）
+
+DNS 规则（在 `dns_fakeip` 那条规则之前插入）：
+
+```json
+{
+  "domain_suffix": ["tailscale.com", "tailscale.io"],
+  "server": "dns_direct"
+},
+```
+
+路由规则（在 `ip_is_private` 那条规则之后插入）：
+
+```json
+{
+  "domain_suffix": ["tailscale.com", "tailscale.io"],
+  "outbound": "DIRECT"
+},
+```
+
+> 注意：**不要**把 `ts.net` 加进 DNS 直连。`.ts.net` 是 Tailscale 的 MagicDNS 专用命名空间，只有 Tailscale 自己的 `100.100.100.100` 能解析，公共 DNS 不认识；而且 `100.100.100.100` 落在 `100.64.0.0/10`，已被 `route_exclude_address` 排除，本就不该（也无需）交给 sing-box 处理。
+
+> 这两条已同步固化进生成器 `clash2singbox.py`（路由规则加在 `ip_is_private` 之后、DNS 规则加在 `dns_fakeip` 之前），用 `deploy.sh "<订阅源>"` 重新生成也不会丢。
+
+#### 5.2 验证结果
+
+- 修复前：`BackendState=NoState`、`Health` 两条报错、`Self.Online=false`、无 Tailscale IP。
+- 修复后：`BackendState=Running`、`Health=[]`（空）、`Self.Online=true`、获得 Tailscale IP（IPv4 + IPv6 `fd7a::`）。
+- `getent ahostsv4 controlplane.tailscale.com` 从 `198.18.x.x` 变成真实公网 IP。
+- `tailscaled` 日志：`RegisterReq: got response; machineAuthorized=true`、`magicsock: derp-7 connected`、`netmap: got new dial plan from control`。
+- 代理不受影响：`systemctl is-active sing-box` → active，普通翻网正常。
+- 全程用 `systemctl reload`（HUP 热重载）而非重启，网络未中断。
+
+### 6. 经验与预防
+
+1. **fake-IP 劫持的边界**：`route_exclude_address` 排除 `100.64.0.0/10` 只保护「节点互访」，**不保护协调服务器（控制面）**。要让 Tailscale 与 TUN 代理共存，必须显式把 `tailscale.com` / `tailscale.io` 从 fake-IP 与代理路径里拉出来走直连。
+2. **改生成器，别只改 `config.json`**：上面两条规则只有写进 `clash2singbox.py` 才持久（本仓库的硬约束，见第三部分 3.6）。本次已同步固化。
+3. **`ts.net` 不要交给公共 DNS**：见 5.1。
+4. **验证要「开着代理」做**：停掉 sing-box 能登录只能证明「直连这条路通」；最终要确认「开着 sing-box + 直连规则」时 `tailscale down/up` 依然成功，才算彻底。
+5. **改 sing-box 用 `reload`（HUP）而非 `restart`** 可避免瞬断；但若 HUP 没热应用 DNS 规则（`getent` 仍返回 `198.18.x.x`），需改用 `restart`。
+
+### 7. 附录：复现 / 验证命令
+
+```bash
+tailscale status --json | jq '{BackendState, Health, Online: .Self.Online, IPs: .Self.TailscaleIPs}'
+getent ahostsv4 controlplane.tailscale.com     # 修复前 198.18.x.x；修复后真实公网 IP
+journalctl -u tailscaled -n 30 --no-pager      # 看 RegisterReq / derp / netmap
+sudo tailscale down && sudo tailscale up       # 开着代理时强制重连验证
+tailscale ping -c 3 <peer>                     # 期望 via <公网IP> 直连，而非 DERP
+```
 
 ---
 
