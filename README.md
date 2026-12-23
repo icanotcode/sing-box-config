@@ -154,7 +154,6 @@ Chrome 侧验证（可选）：
 | Windows VM 的 `127.0.0.1:8006` 打不开或登录反复弹窗 | 8006 是 dockur/windows 的 noVNC，不是 Proxmox；登录问题多半是用户名输错或容器未启动（`restart: "no"`），见第四部分 |
 | Windows VM 下载卡在 0 字节 / 容器内访问外网全部 `connection refused` | 微软分流默认 DIRECT 或 Docker SNAT + TUN 回程冲突；见第四部分 4.2 |
 | Tailscale `NoState` / 连不上协调服务器（`register request ... context deadline exceeded`） | sing-box fake-IP 劫持了 `controlplane.tailscale.com`；用独立 drop-in `00-tailscale.json` 把 `tailscale.com`/`tailscale.io` 走 `dns_tailscale`（真实解析），见第二部分「Tailscale 无法连接」 |
-| 企业微信频繁被登出 | `wwork.com` 不在 `geosite:cn`，走了 fake-IP + 代理（国外 IP 触发风控）；已在生成器固化直连，见第二部分「企业微信频繁被登出」 |
 
 > 说明：`sing-box check` 只做语法校验，不下载 rule-set、不创建 TUN，不能替代一次实际的 `deploy.sh` 或启动验证。
 
@@ -616,56 +615,6 @@ tailscale ping -c 3 <peer>                     # 期望 via <公网IP> 直连，
 
 ---
 
-## 问题记录：企业微信（WeCom）频繁被登出
-
-- 日期：2026-12-23（Asia/Shanghai）
-- 环境：sing-box `1.14.7`（TUN + fake-IP）
-- 影响：企业微信客户端隔三差五被强制登出，需重新登录
-- 状态：**已修复**
-
-### 1. 现象
-
-企业微信（WeCom）客户端频繁被登出，需要重新扫码/验证登录。
-
-### 2. 结论（根因）
-
-**`wwork.com`（企业微信专用域）不在 `geosite:cn` 规则集里，DNS 走 fake-IP、路由落进兜底代理（国外 IP）。企微风控检测到登录 IP 是国外代理 IP、且随 urltest 自动换节点而频繁变化 → 判定异常 → 强制登出。**
-
-链条：
-
-1. 企微客户端连 `wwork.com`（登录/鉴权/消息同步用）。
-2. `wwork.com` 不在 `geosite:cn`，DNS 命中兜底 fake-IP，返回 `198.18.x.x`。
-3. 流量进 TUN → 反向映射回 `wwork.com` → 路由规则匹配不到 cn → 落进兜底代理出站。
-4. 企微服务器看到登录 IP 是国外代理 IP，且 urltest 换节点时 IP 还在变 → 触发风控登出。
-
-### 3. 关键证据
-
-批量排查企微/微信/Tencent 域名，**只有 `wwork.com` 及子域被漏判**：
-
-| 域名 | 解析 | 结果 |
-|---|---|---|
-| `wwork.com` / `api.wwork.com` / `open.wwork.com` / `login.wwork.com` … | `198.18.x.x` | ❌ fake-IP（走代理） |
-| `qyapi.weixin.qq.com` / `work.weixin.qq.com` / `weixin.qq.com` / `szshort.weixin.qq.com` / `res.wx.qq.com` / `qq.com` / `qpic.cn` / `gtimg.cn` … | 真实中国 IP | ✅ 直连 |
-
-### 4. 修复与验证
-
-在生成器 `clash2singbox.py` 里把 `wwork.com` 固化为直连（DNS + 路由两处）：
-
-- DNS（`dns_fakeip` 之前）：`{"query_type":["AAAA"],"domain_suffix":["wwork.com"],"action":"reject"}` + `{"domain_suffix":["wwork.com"],"server":"dns_direct"}`
-- 路由（`ip_is_private` 之后）：`{"domain_suffix":["wwork.com"],"outbound":"DIRECT"}`
-
-> 注意：这次必须**同时加路由规则**（企微流量走 tun0，没有 tailscaled 的 fwmark 绕过），且路由规则要放在 `sniff` 之后才能按域名匹配，所以写进生成器（不是 `00-` drop-in）。同时拒绝 AAAA 与本机无 IPv6 保持一致。
-
-验证：`getent ahostsv4 wwork.com` 从 `198.18.x.x` 变成真实中国 IP。
-
-### 5. 经验与预防
-
-1. **`geosite:cn` 不是万能**：个别国产域（如 `wwork.com`）会被漏掉。遇到「某国产应用异常登出/走代理」，先 `getent ahostsv4 <域名>` 看它是否被解析成 `198.18.x.x` 假 IP。
-2. **登出的根因是 IP 异常，不是 fake-IP 本身**：fake-IP 只是「没进 cn 规则」的症状，真正导致登出的是流量走了代理（国外 IP）。修的时候 DNS + 路由要一起补。
-3. 其它企微/微信域名（`weixin.qq.com`、`qq.com`、`qpic.cn` 等）都在 cn 里正常直连，不需要动。
-
----
-
 # 第三部分：脚本设计缘由与踩坑索引
 
 这一部分回答「脚本为什么这么写」：哪些值是踩坑后固化进生成器的、为什么选这些网段、为什么不开 `auto_redirect`、为什么必须有 `deploy.sh` 统一处理系统配置，以及每一处设计的代价。
@@ -767,7 +716,6 @@ tailscale ping -c 3 <peer>
 | rule-provider URL 映射只识别 MetaCubeX `/meta/ .mrs → /sing/ .srs`、AWAvenue-Ads-Rule、anti-ad、已是 `.srs`/`.json` 的地址；其余 `ValueError` | 订阅源锁定在常见规则库，避免猜错格式 |
 | DNS 使用 sing-box 1.12+/1.14 的类型化 server：`dns_local` UDP 223.5.5.5、`dns_direct` DoH 223.5.5.5、`dns_remote` DoH 1.1.1.1（`detour` 主选择器） | 国内域名/私有域名走 `dns_direct`，其余 `dns_remote` 走代理解析，防止 DNS 泄漏与污染 |
 | `private_domain` / `cn_domain` 走 `dns_direct`；广告 rule-set 在 DNS 规则中 `action: reject`；仅 TUN 模式添加 `dns_fakeip`，对 `A/AAAA` 返回 fake-IP 且 `rewrite_ttl: 1` | 直连域名拿真实 IP，其余拿 fake-IP 交给路由规则；`--no-tun` 不生成 fake-IP |
-| `wwork.com` 固化直连：DNS `domain_suffix` 走 `dns_direct` + 拒绝 AAAA，路由 `domain_suffix` 走 `DIRECT`（加在 `ip_is_private` 之后） | 企微专用域被 `geosite:cn` 漏判，走代理导致国外 IP 触发风控登出；见第二部分「企业微信频繁被登出」 |
 | `fakeip` 固定 `198.18.0.0/16` + `2001:2::/48`；`cache_file.store_fakeip = enable_tun` | 见 3.2 / 第二部分；fake-IP 持久化在 `/var/lib/sing-box/cache.db` |
 | `http_clients: [{"tag": "rule-set-direct"}]` + `route.default_http_client: "rule-set-direct"` | 替代 sing-box 1.14 已弃用的 `rule-set.download_detour`（1.14 警告、1.16 移除） |
 | `download_detour` 为 `DIRECT`/空时，**不写** `http_clients[].detour` 和 `clash_api.external_ui_download_detour` | 踩坑：写成 `"DIRECT"` 会触发 sing-box 1.14 `detour to an empty direct outbound makes no sense` FATAL；清 `cache.db` 后 rule-set 真正开始下载时才暴露，`sing-box check` 查不出来 |
