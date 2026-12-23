@@ -257,6 +257,9 @@ def convert_clash_to_singbox(
         {"clash_mode": "direct", "outbound": "DIRECT"},
         {"clash_mode": "global", "outbound": main_selector},
         {"ip_is_private": True, "outbound": "DIRECT"},
+        # wwork.com (企业微信/WeCom) is missing from geosite:cn, so force it
+        # direct to avoid fake-IP hijacking + foreign-proxy logout.
+        {"domain_suffix": ["wwork.com"], "outbound": "DIRECT"},
     ]
 
     final_outbound = main_selector
@@ -376,6 +379,11 @@ def convert_clash_to_singbox(
             {"query_type": ["AAAA"], "rule_set": direct_dns_sets, "action": "reject"}
         )
         dns_rules.append({"rule_set": direct_dns_sets, "server": "dns_direct"})
+
+    # wwork.com (企业微信/WeCom) is missing from geosite:cn, so force it direct:
+    # resolve real IP (dns_direct) and reject AAAA (this host has no global IPv6).
+    dns_rules.append({"query_type": ["AAAA"], "domain_suffix": ["wwork.com"], "action": "reject"})
+    dns_rules.append({"domain_suffix": ["wwork.com"], "server": "dns_direct"})
 
     if enable_tun:
         dns_servers.append(

@@ -65,6 +65,21 @@
       },
       {
         "query_type": [
+          "AAAA"
+        ],
+        "domain_suffix": [
+          "wwork.com"
+        ],
+        "action": "reject"
+      },
+      {
+        "domain_suffix": [
+          "wwork.com"
+        ],
+        "server": "dns_direct"
+      },
+      {
+        "query_type": [
           "A",
           "AAAA"
         ],
@@ -2434,6 +2449,12 @@
       },
       {
         "ip_is_private": true,
+        "outbound": "DIRECT"
+      },
+      {
+        "domain_suffix": [
+          "wwork.com"
+        ],
         "outbound": "DIRECT"
       },
       {
