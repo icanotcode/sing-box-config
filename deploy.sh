@@ -90,10 +90,13 @@ sysctl -q -w net.ipv4.conf.all.rp_filter=2
 sysctl -q -w net.ipv4.conf.default.rp_filter=2
 
 install -m 644 "$SRC" "$TARGET"
-# Deploy the Tailscale DNS drop-in (merged by sing-box -C in lexicographic order,
-# so 00- puts its rule first — before fake-IP/ad-block/global). Optional file.
+# Deploy drop-in configs (merged by sing-box -C in lexicographic order,
+# so 00-/01- put their rules first — before fake-IP/ad-block/global). Optional files.
 if [[ -f "$DIR/00-tailscale.json" ]]; then
   install -m 644 "$DIR/00-tailscale.json" /etc/sing-box/00-tailscale.json
+fi
+if [[ -f "$DIR/01-direct-allow.json" ]]; then
+  install -m 644 "$DIR/01-direct-allow.json" /etc/sing-box/01-direct-allow.json
 fi
 systemctl enable --quiet sing-box
 systemctl restart sing-box

@@ -18,6 +18,7 @@
 ```
 .
 ├── 00-tailscale.json         # Tailscale DNS drop-in（-C 目录合并，00- 排在 config.json 前）
+├── 01-direct-allow.json      # 误杀域名直连白名单 drop-in（排在广告拦截规则前）
 ├── clash2singbox.py          # Clash YAML → sing-box JSON 转换器
 ├── config.json               # 当前生效配置的副本（某次生成/修改后的快照）
 ├── deploy.sh                 # 校验、安装到 /etc/sing-box、重启服务、处理 rp_filter
@@ -612,6 +613,33 @@ journalctl -u tailscaled -n 30 --no-pager      # 看 RegisterReq / derp / netmap
 sudo tailscale down && sudo tailscale up       # 开着代理时强制重连验证
 tailscale ping -c 3 <peer>                     # 期望 via <公网IP> 直连，而非 DERP
 ```
+
+---
+
+## 问题记录：抖音商家中心（business.douyin.com）白屏（广告规则误杀 byteadverts.com）
+
+### 1. 现象
+
+- 打开 `https://business.douyin.com/`（自动跳转至 `/site/brand`）后页面**完全白屏**，但主站 HTML 本身返回 `200 OK` 且走 `DIRECT` 直连。
+- 用无头 Chrome 抓取 `--log-net-log` 发现，页面 8 个核心前端资源（`lib-vue`、`lib-router`、`lib-axios`、`index.js`、`index.css` 等）均托管在 `lf3-ad-platform.byteadverts.com`，全部报 `ERR_NAME_NOT_RESOLVED`。
+
+### 2. 根因
+
+1. **双广告规则误杀**：`config.json` 的 DNS 与路由规则同时启用了 `秋风广告规则` 和 `anti_ad_domain`（`action: reject`），`byteadverts.com` 因域名含 `adverts` 被直接拦截，而直连 `223.5.5.5` 可正常解析出国内 CDN IP。
+2. **`direct` 模式被广告规则挡住**：原 `clash2singbox.py` 生成的 `dns.rules` 中，`ad_rule_sets` 排在 `clash_mode: direct` 之前，导致在 Zashboard 切换 `direct` 模式排错时仍被 DNS 拦截。
+
+### 3. 修复方案
+
+1. **新增直连白名单 drop-in `01-direct-allow.json`**（利用 `sing-box -C` 按字典序合并，排在 `config.json` 之前，更新订阅不被覆盖）：
+   - `dns.rules`：对 `byteadverts.com` 丢弃 `AAAA`（本机无公网 IPv6），其余查询走 `dns_direct`。
+   - `route.rules`：先 `sniff` + `hijack-dns`，再将 `byteadverts.com` 放行到 `DIRECT`（防止 TUN 连接嗅探 SNI 后仍被 `config.json` 里的广告路由规则 `reject`）。
+2. **调整 `direct` 模式 DNS 优先级**：在 `clash2singbox.py` 与 `config.json` 中将 `{"clash_mode": "direct", "server": "dns_direct"}` 移到 `ad_rule_sets` 之前。
+3. **更新 `deploy.sh`**：自动将 `01-direct-allow.json` 安装到 `/etc/sing-box/01-direct-allow.json` 并重启服务。
+
+### 4. 验证结果
+
+- `sing-box check -C` 校验通过，执行 `sudo ./deploy.sh` 生效。
+- 无头 Chrome 重新渲染 `https://business.douyin.com/`，页面从白屏（文本长度 0）恢复为正常渲染“抖音商家中心”（文本长度 645）。
 
 ---
 

@@ -1,0 +1,38 @@
+{
+  "dns": {
+    "rules": [
+      {
+        "query_type": [
+          "AAAA"
+        ],
+        "domain_suffix": [
+          "byteadverts.com"
+        ],
+        "action": "reject"
+      },
+      {
+        "domain_suffix": [
+          "byteadverts.com"
+        ],
+        "server": "dns_direct"
+      }
+    ]
+  },
+  "route": {
+    "rules": [
+      {
+        "action": "sniff"
+      },
+      {
+        "protocol": "dns",
+        "action": "hijack-dns"
+      },
+      {
+        "domain_suffix": [
+          "byteadverts.com"
+        ],
+        "outbound": "DIRECT"
+      }
+    ]
+  }
+}

@@ -362,9 +362,9 @@ def convert_clash_to_singbox(
     ]
 
     dns_rules: list[dict[str, Any]] = []
+    dns_rules.append({"clash_mode": "direct", "server": "dns_direct"})
     if ad_rule_sets:
         dns_rules.append({"rule_set": ad_rule_sets, "action": "reject"})
-    dns_rules.append({"clash_mode": "direct", "server": "dns_direct"})
     dns_rules.append({"clash_mode": "global", "server": "dns_remote"})
 
     direct_dns_sets = [s for s in ("private_domain", "cn_domain") if s in rule_providers]

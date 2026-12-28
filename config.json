@@ -32,15 +32,15 @@
     ],
     "rules": [
       {
+        "clash_mode": "direct",
+        "server": "dns_direct"
+      },
+      {
         "rule_set": [
           "秋风广告规则",
           "anti_ad_domain"
         ],
         "action": "reject"
-      },
-      {
-        "clash_mode": "direct",
-        "server": "dns_direct"
       },
       {
         "clash_mode": "global",
