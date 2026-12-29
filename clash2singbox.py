@@ -2,6 +2,7 @@
 """Convert a Clash / Mihomo YAML subscription config to a sing-box 1.12+ / 1.14+ JSON config."""
 
 import argparse
+from collections import Counter
 import json
 import sys
 import urllib.request
@@ -200,6 +201,37 @@ def convert_proxy(p: dict[str, Any]) -> dict[str, Any]:
             out["min_idle_session"] = int(p["min-idle-session"])
         return out
 
+    if ptype == "tuic":
+        out = {
+            "type": "tuic",
+            "tag": tag,
+            "server": p["server"],
+            "server_port": int(p["port"]),
+            "uuid": p["uuid"],
+            "tls": {
+                "enabled": True,
+                "server_name": p.get("sni") or p.get("servername") or p["server"],
+            },
+        }
+        if p.get("password"):
+            out["password"] = p["password"]
+        if p.get("congestion-controller"):
+            out["congestion_control"] = p["congestion-controller"]
+        if p.get("udp-relay-mode"):
+            out["udp_relay_mode"] = p["udp-relay-mode"]
+        if p.get("reduce-rtt") is not None:
+            out["zero_rtt_handshake"] = bool(p["reduce-rtt"])
+        if p.get("heartbeat-interval") is not None:
+            hb = p["heartbeat-interval"]
+            out["heartbeat"] = hb if isinstance(hb, str) else f"{int(hb)}ms"
+        if p.get("skip-cert-verify"):
+            out["tls"]["insecure"] = True
+        if p.get("alpn"):
+            out["tls"]["alpn"] = list(p["alpn"])
+        if p.get("disable-sni"):
+            out["tls"]["disable_sni"] = True
+        return out
+
     raise ValueError(f"Unsupported proxy type '{ptype}' for proxy '{tag}'")
 
 
@@ -381,6 +413,8 @@ def convert_clash_to_singbox(
             pending_is_reject = is_reject
             pending_vals = [val]
 
+    skipped_rules: Counter[str] = Counter()
+
     for r in rules:
         if not isinstance(r, str):
             continue
@@ -404,6 +438,8 @@ def convert_clash_to_singbox(
             elif geo in ("LAN", "PRIVATE"):
                 flush_pending()
                 route_rules.append({"ip_is_private": True, "outbound": target})
+            else:
+                skipped_rules[f"GEOIP,{geo}"] += 1
             continue
 
         if rtype == "GEOSITE" and len(parts) >= 3:
@@ -414,6 +450,8 @@ def convert_clash_to_singbox(
             elif site == "private":
                 ensure_rule_set("private_domain")
                 add_grouped_rule("rule_set", "private_domain", target)
+            else:
+                skipped_rules[f"GEOSITE,{site}"] += 1
             continue
 
         if rtype == "DOMAIN" and len(parts) >= 3:
@@ -428,8 +466,14 @@ def convert_clash_to_singbox(
             if enable_tun and cidr in FAKEIP_CONFLICT_CIDRS:
                 continue
             add_grouped_rule("ip_cidr", cidr, target)
+        else:
+            skipped_rules[rtype or "(empty)"] += 1
 
     flush_pending()
+
+    if skipped_rules:
+        summary = ", ".join(f"{k}x{v}" for k, v in skipped_rules.most_common())
+        print(f"WARNING: skipped unsupported Clash rules: {summary}", file=sys.stderr)
 
     # Inbounds
     listen_port = mixed_port if mixed_port is not None else int(data.get("mixed-port", 7890))

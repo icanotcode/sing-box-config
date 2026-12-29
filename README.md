@@ -763,11 +763,11 @@ tailscale ping -c 3 <peer>
 | 设计 | 原因 / 踩坑 |
 |---|---|
 | 输入支持本地 YAML 或订阅 URL，UA 伪装为 `clash-verge/v2.0.0` | 订阅站点通常按 UA 返回 Clash 配置 |
-| 代理实现 `trojan / ss / vless / vmess / hysteria2 / anytls`，不支持的直接 `ValueError` | 宁可在生成阶段显式失败，也不静默丢节点；注意 sing-box 1.14 的 `anytls` 不支持 `network` 字段 |
+| 代理实现 `trojan / ss / vless / vmess / hysteria2 / anytls / tuic`，不支持的直接 `ValueError` | 宁可在生成阶段显式失败，也不静默丢节点；注意 sing-box 1.14 的 `anytls` 不支持 `network` 字段 |
 | `selector` / `urltest` / `fallback` 映射为 sing-box 出站；`REJECT` 成员过滤；订阅信息占位节点（流量/到期等）自动移到 `selector` 末尾并从 `urltest/fallback` 剔除；`fallback` tolerance=5000、`url-test`=50 | 既保留面板查看流量/到期信息，又保证默认选中的是真实可用节点 |
 | 以 `REJECT` 开头的广告组不生成出站，规则目标改写为 `action: reject`；合并连续同类型同目标规则（`RULE-SET` / `DOMAIN*` / `IP-CIDR*`） | sing-box 1.13+ 移除了 `block` 出站，必须用 rule action `reject`；合并连续同类规则可把数千条内联规则压缩为数十条 |
 | 规则前缀固定：`sniff` → `hijack-dns`（protocol dns）→ `clash_mode direct/global` → `ip_is_private DIRECT` | 保证 DNS 劫持、模式切换、局域网直连先于订阅规则生效 |
-| 内联规则支持 `DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR(6) / GEOIP(CN,LAN,PRIVATE) / GEOSITE(cn,private)`；TUN 模式下跳过 `198.18.0.0/15`、`198.18.0.0/16`；`MATCH` 作为 `final` | 兼容无 `rule-providers` 的内联规则订阅，同时防止 `198.18.0.0/15` 劫持 Fake-IP 流量 |
+| 内联规则支持 `DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR(6) / GEOIP(CN,LAN,PRIVATE) / GEOSITE(cn,private)`；TUN 模式下跳过 `198.18.0.0/15`、`198.18.0.0/16`；`MATCH` 作为 `final`；遇到未识别规则打印 `WARNING` 汇总 | 兼容无 `rule-providers` 的内联规则订阅，防止 `198.18.0.0/15` 劫持 Fake-IP，且不再静默吞掉未知规则 |
 | rule-provider URL 映射识别 MetaCubeX `/meta/ .mrs → /sing/ .srs`、AWAvenue-Ads-Rule、anti-ad、已是 `.srs`/`.json` 的地址；其余 `ValueError` | 订阅源锁定在常见规则库，避免猜错格式 |
 | DNS 使用 sing-box 1.12+/1.14 的类型化 server：`dns_local` UDP 223.5.5.5、`dns_direct` DoH 223.5.5.5、`dns_remote` DoH 1.1.1.1（`detour` 主选择器） | 国内域名/私有域名走 `dns_direct`，其余 `dns_remote` 走代理解析，防止 DNS 泄漏与污染 |
 | DNS 规则顺序：`clash_mode: direct` 优先于广告 `reject`；始终自动注入 `private_domain` / `cn_domain` 走 `dns_direct`（并丢弃 `AAAA`）；仅 TUN 模式添加 `dns_fakeip`（`rewrite_ttl: 1`） | 切 `direct` 排错时可绕过广告拦截；即使内联规则订阅无 `rule-providers`，国内域名也走直连解析且不发 IPv6 |
