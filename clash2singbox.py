@@ -168,6 +168,38 @@ def convert_proxy(p: dict[str, Any]) -> dict[str, Any]:
             out["tls"]["insecure"] = True
         return out
 
+    if ptype == "anytls":
+        out = {
+            "type": "anytls",
+            "tag": tag,
+            "server": p["server"],
+            "server_port": int(p["port"]),
+            "password": p["password"],
+            "tls": {
+                "enabled": True,
+                "server_name": p.get("sni") or p.get("servername") or p["server"],
+            },
+        }
+        if p.get("skip-cert-verify"):
+            out["tls"]["insecure"] = True
+        if p.get("alpn"):
+            out["tls"]["alpn"] = list(p["alpn"])
+        if p.get("client-fingerprint"):
+            out["tls"]["utls"] = {
+                "enabled": True,
+                "fingerprint": p["client-fingerprint"],
+            }
+        for clash_key, sb_key in (
+            ("idle-session-check-interval", "idle_session_check_interval"),
+            ("idle-session-timeout", "idle_session_timeout"),
+        ):
+            val = p.get(clash_key)
+            if val is not None:
+                out[sb_key] = val if isinstance(val, str) else f"{int(val)}s"
+        if p.get("min-idle-session") is not None:
+            out["min_idle_session"] = int(p["min-idle-session"])
+        return out
+
     raise ValueError(f"Unsupported proxy type '{ptype}' for proxy '{tag}'")
 
 
