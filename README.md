@@ -643,6 +643,33 @@ tailscale ping -c 3 <peer>                     # 期望 via <公网IP> 直连，
 
 ---
 
+## 问题记录：切换新订阅（`anytls` + 内联规则 + `GEOIP,CN`）适配与踩坑
+
+### 1. 现象与报错
+
+1. **新协议报错**：执行 `sudo ./deploy.sh '<新订阅链接>'` 时直接失败：
+   `ValueError: Unsupported proxy type 'anytls' for proxy '当前流量：0.00G / 500.00G'`
+2. **转换后的 3 个隐蔽分流隐患**（新机场使用 4,099 条内联规则、无 `rule-providers`）：
+   - **国内 IP 漏分流**：原脚本未处理 `GEOIP,CN`，未命中直连域名列表的国内流量直接掉进 `✈️Final`（走代理）。
+   - **国内域名全走 Fake-IP + CIDR 冲突**：因没有 `cn_domain` `rule-providers`，DNS 规则退化为所有域名走 `dns_fakeip` 且不丢弃 `AAAA`；同时订阅内联规则包含 `IP-CIDR,198.18.0.0/15,🎯Direct`，正好覆盖了本机 Fake-IP 网段 `198.18.0.0/16`，导致未嗅探出域名的 Fake-IP 流量被劫持到直连。
+   - **占位节点占首位**：`当前流量：0.00G / 500.00G`、`到期时间：2027-06-30` 排在 `Proxies` 策略组第 1、2 位，默认选中会导致代理不通。
+
+### 2. 修复方案（固化进 `clash2singbox.py`）
+
+1. **新增 `anytls` 节点转换**：支持 `sni`/`servername`、`skip-cert-verify`、`alpn`、`client-fingerprint`、`idle-session-check-interval`、`idle-session-timeout`、`min-idle-session`。注意 sing-box 1.14 的 `anytls` 出站**不支持** `network` 字段（写 `"network": "tcp"` 会触发 `json: unknown field "network"`）。
+2. **支持 `GEOIP` / `GEOSITE` 并始终注入国内直连 DNS 规则集**：
+   - `GEOIP,CN` → 自动挂载 MetaCubeX `cn_ip.srs`；`GEOIP,LAN/PRIVATE` → `ip_is_private: true`；`GEOSITE,CN/PRIVATE` → `cn_domain.srs` / `private_domain.srs`。
+   - 即使订阅不含 `rule-providers`，也自动注入 `private_domain` 与 `cn_domain` 远程规则集，确保国内域名始终走 `dns_direct`（`223.5.5.5`）并丢弃 `AAAA`。
+   - 合并连续同类型同目标的内联规则（不混拼不同匹配键，因 sing-box 单条规则内多键为 AND 关系），大幅压缩规则条数与体积。
+3. **避开 Fake-IP CIDR 冲突**：TUN 模式下自动忽略内联规则中的 `198.18.0.0/15` 和 `198.18.0.0/16`。
+4. **自动后置订阅信息占位节点**：将名称含 `流量/到期/过期/重置/官网/套餐/剩余/Traffic/Expire` 的代理节点移到 `selector` 列表末尾（保留 Zashboard 查看额度），并从 `urltest`/`fallback` 中剔除。
+
+### 3. 验证结果
+
+- 使用包含 `anytls`、信息占位节点、内联 `DOMAIN*`/`IP-CIDR`（含 `198.18.0.0/15`）及 `GEOIP,CN` 的测试订阅验证转换结果，并通过 `sing-box check -C`（合并 `00-tailscale.json`、`01-direct-allow.json`）校验。
+
+---
+
 # 第三部分：脚本设计缘由与踩坑索引
 
 这一部分回答「脚本为什么这么写」：哪些值是踩坑后固化进生成器的、为什么选这些网段、为什么不开 `auto_redirect`、为什么必须有 `deploy.sh` 统一处理系统配置，以及每一处设计的代价。
@@ -736,14 +763,14 @@ tailscale ping -c 3 <peer>
 | 设计 | 原因 / 踩坑 |
 |---|---|
 | 输入支持本地 YAML 或订阅 URL，UA 伪装为 `clash-verge/v2.0.0` | 订阅站点通常按 UA 返回 Clash 配置 |
-| 代理只实现 `trojan / ss / vless / vmess / hysteria2`，不支持的直接 `ValueError` | 宁可在生成阶段显式失败，也不静默丢节点；换订阅出现新协议时需要扩展脚本 |
-| `selector` / `urltest` / `fallback` 映射为 sing-box 出站；`REJECT` 成员过滤；`fallback` 的 tolerance 设为 5000，`url-test` 为 50 | 尽量贴近 Clash 行为 |
-| 以 `REJECT` 开头的广告组不生成出站，规则目标改写为 `action: reject`；合并连续的同类 `RULE-SET` | sing-box 1.13+ 移除了 `block` 出站，必须用 rule action `reject` |
+| 代理实现 `trojan / ss / vless / vmess / hysteria2 / anytls`，不支持的直接 `ValueError` | 宁可在生成阶段显式失败，也不静默丢节点；注意 sing-box 1.14 的 `anytls` 不支持 `network` 字段 |
+| `selector` / `urltest` / `fallback` 映射为 sing-box 出站；`REJECT` 成员过滤；订阅信息占位节点（流量/到期等）自动移到 `selector` 末尾并从 `urltest/fallback` 剔除；`fallback` tolerance=5000、`url-test`=50 | 既保留面板查看流量/到期信息，又保证默认选中的是真实可用节点 |
+| 以 `REJECT` 开头的广告组不生成出站，规则目标改写为 `action: reject`；合并连续同类型同目标规则（`RULE-SET` / `DOMAIN*` / `IP-CIDR*`） | sing-box 1.13+ 移除了 `block` 出站，必须用 rule action `reject`；合并连续同类规则可把数千条内联规则压缩为数十条 |
 | 规则前缀固定：`sniff` → `hijack-dns`（protocol dns）→ `clash_mode direct/global` → `ip_is_private DIRECT` | 保证 DNS 劫持、模式切换、局域网直连先于订阅规则生效 |
-| 内联规则仅处理 `DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR(6)`；`MATCH` 作为 `final` | 原脚本的最小实现；遇到别的内联类型会被忽略，不保证完整兼容所有 Clash 规则 |
-| rule-provider URL 映射只识别 MetaCubeX `/meta/ .mrs → /sing/ .srs`、AWAvenue-Ads-Rule、anti-ad、已是 `.srs`/`.json` 的地址；其余 `ValueError` | 订阅源锁定在常见规则库，避免猜错格式 |
+| 内联规则支持 `DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR(6) / GEOIP(CN,LAN,PRIVATE) / GEOSITE(cn,private)`；TUN 模式下跳过 `198.18.0.0/15`、`198.18.0.0/16`；`MATCH` 作为 `final` | 兼容无 `rule-providers` 的内联规则订阅，同时防止 `198.18.0.0/15` 劫持 Fake-IP 流量 |
+| rule-provider URL 映射识别 MetaCubeX `/meta/ .mrs → /sing/ .srs`、AWAvenue-Ads-Rule、anti-ad、已是 `.srs`/`.json` 的地址；其余 `ValueError` | 订阅源锁定在常见规则库，避免猜错格式 |
 | DNS 使用 sing-box 1.12+/1.14 的类型化 server：`dns_local` UDP 223.5.5.5、`dns_direct` DoH 223.5.5.5、`dns_remote` DoH 1.1.1.1（`detour` 主选择器） | 国内域名/私有域名走 `dns_direct`，其余 `dns_remote` 走代理解析，防止 DNS 泄漏与污染 |
-| `private_domain` / `cn_domain` 走 `dns_direct`；广告 rule-set 在 DNS 规则中 `action: reject`；仅 TUN 模式添加 `dns_fakeip`，对 `A/AAAA` 返回 fake-IP 且 `rewrite_ttl: 1` | 直连域名拿真实 IP，其余拿 fake-IP 交给路由规则；`--no-tun` 不生成 fake-IP |
+| DNS 规则顺序：`clash_mode: direct` 优先于广告 `reject`；始终自动注入 `private_domain` / `cn_domain` 走 `dns_direct`（并丢弃 `AAAA`）；仅 TUN 模式添加 `dns_fakeip`（`rewrite_ttl: 1`） | 切 `direct` 排错时可绕过广告拦截；即使内联规则订阅无 `rule-providers`，国内域名也走直连解析且不发 IPv6 |
 | `fakeip` 固定 `198.18.0.0/16` + `2001:2::/48`；`cache_file.store_fakeip = enable_tun` | 见 3.2 / 第二部分；fake-IP 持久化在 `/var/lib/sing-box/cache.db` |
 | `http_clients: [{"tag": "rule-set-direct"}]` + `route.default_http_client: "rule-set-direct"` | 替代 sing-box 1.14 已弃用的 `rule-set.download_detour`（1.14 警告、1.16 移除） |
 | `download_detour` 为 `DIRECT`/空时，**不写** `http_clients[].detour` 和 `clash_api.external_ui_download_detour` | 踩坑：写成 `"DIRECT"` 会触发 sing-box 1.14 `detour to an empty direct outbound makes no sense` FATAL；清 `cache.db` 后 rule-set 真正开始下载时才暴露，`sing-box check` 查不出来 |
@@ -757,7 +784,7 @@ tailscale ping -c 3 <peer>
 | 必须以 root 运行（`sudo`/`pkexec`）；`DIR` 用 `readlink -f "${BASH_SOURCE[0]}"` 解析 | 脚本要写 `/etc/sing-box`、`/etc/ufw`、`sysctl`、重启 systemd；软链接/任意目录/任意用户可迁移 |
 | `deploy.sh <订阅源>`：临时文件生成 → `sing-box check` → **回写 `Work/config.json`（保留原 owner/group/mode）** → 安装 `/etc/sing-box/config.json` | 踩坑：旧版只装 `/etc` 后删临时文件；之后一次不带参数的 `deploy.sh` 会用旧快照覆盖新订阅 |
 | `deploy.sh`（无参数）：直接校验并部署当前 `config.json` | 用来部署手工修改/当前快照；与带参数行为不冲突 |
-| 若存在 `00-tailscale.json`，一并 `install` 到 `/etc/sing-box/00-tailscale.json` | Tailscale DNS drop-in（`-C` 目录合并，`00-` 排在 `config.json` 前）；换机/重建不丢，见第二部分「Tailscale 无法连接」 |
+| 若存在 `00-tailscale.json`、`01-direct-allow.json`，一并 `install` 到 `/etc/sing-box/` | Tailscale DNS 与误杀白名单 drop-in（`-C` 目录合并，排在 `config.json` 前）；换机/更新订阅不丢 |
 | 处理 `rp_filter=2`（UFW 文件优先，否则 sysctl.d drop-in），原子写入并保留权限，立即 `sysctl -w` 生效 | 见 3.3；`ufw reload` 会重置 `rp_filter`。原子写入用 `mkstemp` + `os.fdopen` + `flush` + `fsync` + `os.replace`，避免 short write/重复 close |
 | 安装后 `systemctl enable --quiet sing-box`，再 `systemctl restart sing-box` | 旧版 `enable --now` 后紧跟 `restart` 会首次拉起两次；改为 enable 后单独 restart |
 | 重启后等待 `tun0` 地址出现再输出摘要（tun 地址、`rp_filter`、代理/UI 地址） | `systemctl restart` 成功不代表 TUN 已就绪；同时让部署结果可一眼检查 |
@@ -777,6 +804,8 @@ tailscale ping -c 3 <peer>
 | 迁移到新用户/新机器失败 | 旧脚本/配置隐式依赖用户或没有 UFW | `readlink -f`、`stat` 获取属主、UFW 缺失时回退 `sysctl.d` |
 | 宿主机/VM 的 TCP 在 Linux 7.3 上异常 | `mixed`/`system` 栈在 Linux 7.1+ 的 sing-tun 回归 | 固定 `stack: gvisor` |
 | 容器流量全部 `connection refused`（0ms） | Docker SNAT 成 TUN 网关 + gVisor 回程 RST | 关闭 `auto_redirect` 路线配合 `route_exclude_address`、`rp_filter=2`、不改 UFW（详见第四部分） |
+| 抖音商家中心（`business.douyin.com`）白屏 | 广告规则误杀前端资源域名 `byteadverts.com` | `01-direct-allow.json` 放行 `byteadverts.com`，并将 `direct` 模式提到广告 DNS 规则前 |
+| 切换内联规则 + `anytls` 订阅报错 / 国内漏分流 / 占位节点占首位 | 原脚本缺 `anytls`、`GEOIP,CN`、`cn_domain` 兜底，且 `198.18.0.0/15` 与 Fake-IP 冲突 | `clash2singbox.py` 补全 `anytls`/`GEOIP`/`cn_domain`、跳过 Fake-IP 冲突 CIDR、后置占位节点 |
 
 ---
 

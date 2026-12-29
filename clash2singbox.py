@@ -203,6 +203,30 @@ def convert_proxy(p: dict[str, Any]) -> dict[str, Any]:
     raise ValueError(f"Unsupported proxy type '{ptype}' for proxy '{tag}'")
 
 
+INFO_NODE_KEYWORDS = ("流量", "到期", "过期", "重置", "官网", "套餐", "剩余", "Traffic", "Expire")
+
+BUILTIN_RULE_SETS: dict[str, tuple[str, str]] = {
+    "private_domain": (
+        "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/private.srs",
+        "binary",
+    ),
+    "cn_domain": (
+        "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.srs",
+        "binary",
+    ),
+    "cn_ip": (
+        "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/cn.srs",
+        "binary",
+    ),
+}
+
+FAKEIP_CONFLICT_CIDRS = {"198.18.0.0/15", "198.18.0.0/16"}
+
+
+def is_info_node(name: str) -> bool:
+    return any(k in name for k in INFO_NODE_KEYWORDS)
+
+
 def convert_clash_to_singbox(
     data: dict[str, Any],
     enable_tun: bool = True,
@@ -212,7 +236,7 @@ def convert_clash_to_singbox(
 ) -> dict[str, Any]:
     proxies = data.get("proxies", [])
     proxy_groups = data.get("proxy-groups", [])
-    rule_providers = data.get("rule-providers", {})
+    rule_providers = data.get("rule-providers") or {}
     rules = data.get("rules", [])
 
     # Detect main selector tag for remote DNS detour & global mode
@@ -230,6 +254,7 @@ def convert_clash_to_singbox(
 
     # Build outbounds: groups first (matching Clash UI order), then proxies, then DIRECT
     outbounds: list[dict[str, Any]] = []
+    proxy_names = {p["name"] for p in proxies}
 
     for g in proxy_groups:
         name = g["name"]
@@ -240,13 +265,20 @@ def convert_clash_to_singbox(
         if not members:
             members = ["DIRECT"]
 
+        # Move subscription-info dummy nodes (e.g. "当前流量：...", "到期时间：...")
+        # to the end of selectors and exclude them from urltest/fallback so the
+        # default selected node is always a real proxy.
+        real_members = [m for m in members if not (m in proxy_names and is_info_node(m))]
+        info_members = [m for m in members if m in proxy_names and is_info_node(m)]
+
         if gtype in ("url-test", "fallback"):
+            active_members = real_members or members
             interval_sec = int(g.get("interval", 300))
             outbounds.append(
                 {
                     "type": "urltest",
                     "tag": name,
-                    "outbounds": members,
+                    "outbounds": active_members,
                     "url": g.get("url", "http://www.gstatic.com/generate_204"),
                     "interval": f"{interval_sec}s",
                     "tolerance": 5000 if gtype == "fallback" else 50,
@@ -257,7 +289,7 @@ def convert_clash_to_singbox(
                 {
                     "type": "selector",
                     "tag": name,
-                    "outbounds": members,
+                    "outbounds": real_members + info_members,
                 }
             )
 
@@ -268,7 +300,24 @@ def convert_clash_to_singbox(
 
     # Convert rule-providers to sing-box rule_set
     rule_sets: list[dict[str, Any]] = []
+    rule_set_tags: set[str] = set()
     ad_rule_sets: list[str] = []
+
+    def ensure_rule_set(tag: str) -> None:
+        if tag in rule_set_tags or tag not in BUILTIN_RULE_SETS:
+            return
+        url, fmt = BUILTIN_RULE_SETS[tag]
+        rule_sets.append(
+            {
+                "tag": tag,
+                "type": "remote",
+                "format": fmt,
+                "url": url,
+                "update_interval": "86400s",
+            }
+        )
+        rule_set_tags.add(tag)
+
     for rp_name, rp_cfg in rule_providers.items():
         url, fmt = convert_rule_provider_url(rp_name, rp_cfg)
         interval_sec = int(rp_cfg.get("interval", 86400))
@@ -281,6 +330,7 @@ def convert_clash_to_singbox(
                 "update_interval": f"{interval_sec}s",
             }
         )
+        rule_set_tags.add(rp_name)
 
     # Convert rules
     route_rules: list[dict[str, Any]] = [
@@ -292,22 +342,44 @@ def convert_clash_to_singbox(
     ]
 
     final_outbound = main_selector
-    # Group consecutive RULE-SET entries with the same target to keep rules compact
+    # Group consecutive same-(match_key, target/reject) rules to keep config compact
+    pending_key: str | None = None
     pending_target: str | None = None
     pending_is_reject = False
-    pending_sets: list[str] = []
+    pending_vals: list[str] = []
 
     def flush_pending() -> None:
-        nonlocal pending_target, pending_is_reject, pending_sets
-        if not pending_sets:
+        nonlocal pending_key, pending_target, pending_is_reject, pending_vals
+        if not pending_vals or not pending_key:
             return
         if pending_is_reject:
-            route_rules.append({"rule_set": pending_sets, "action": "reject"})
+            route_rules.append({pending_key: pending_vals, "action": "reject"})
         else:
-            route_rules.append({"rule_set": pending_sets, "outbound": pending_target})
+            route_rules.append({pending_key: pending_vals, "outbound": pending_target})
+        pending_key = None
         pending_target = None
         pending_is_reject = False
-        pending_sets = []
+        pending_vals = []
+
+    def add_grouped_rule(key: str, val: str, target: str) -> None:
+        nonlocal pending_key, pending_target, pending_is_reject, pending_vals
+        is_reject = target == "REJECT" or target in reject_groups
+        if key == "rule_set" and is_reject:
+            ad_rule_sets.append(val)
+        if (
+            pending_vals
+            and pending_key == key
+            and pending_is_reject == is_reject
+            and pending_target == target
+        ):
+            if val not in pending_vals:
+                pending_vals.append(val)
+        else:
+            flush_pending()
+            pending_key = key
+            pending_target = target
+            pending_is_reject = is_reject
+            pending_vals = [val]
 
     for r in rules:
         if not isinstance(r, str):
@@ -321,29 +393,41 @@ def convert_clash_to_singbox(
             continue
 
         if rtype == "RULE-SET" and len(parts) >= 3:
-            rs_name, target = parts[1], parts[2]
-            is_reject = target == "REJECT" or target in reject_groups
-            if is_reject:
-                ad_rule_sets.append(rs_name)
-            if pending_sets and pending_is_reject == is_reject and pending_target == target:
-                pending_sets.append(rs_name)
-            else:
-                flush_pending()
-                pending_target = target
-                pending_is_reject = is_reject
-                pending_sets = [rs_name]
+            add_grouped_rule("rule_set", parts[1], parts[2])
             continue
 
-        # Handle basic inline Clash rules if present in future subscriptions
-        flush_pending()
+        if rtype == "GEOIP" and len(parts) >= 3:
+            geo, target = parts[1].upper(), parts[2]
+            if geo == "CN":
+                ensure_rule_set("cn_ip")
+                add_grouped_rule("rule_set", "cn_ip", target)
+            elif geo in ("LAN", "PRIVATE"):
+                flush_pending()
+                route_rules.append({"ip_is_private": True, "outbound": target})
+            continue
+
+        if rtype == "GEOSITE" and len(parts) >= 3:
+            site, target = parts[1].lower(), parts[2]
+            if site == "cn":
+                ensure_rule_set("cn_domain")
+                add_grouped_rule("rule_set", "cn_domain", target)
+            elif site == "private":
+                ensure_rule_set("private_domain")
+                add_grouped_rule("rule_set", "private_domain", target)
+            continue
+
         if rtype == "DOMAIN" and len(parts) >= 3:
-            route_rules.append({"domain": [parts[1]], "outbound": parts[2]})
+            add_grouped_rule("domain", parts[1], parts[2])
         elif rtype == "DOMAIN-SUFFIX" and len(parts) >= 3:
-            route_rules.append({"domain_suffix": [parts[1]], "outbound": parts[2]})
+            add_grouped_rule("domain_suffix", parts[1], parts[2])
         elif rtype == "DOMAIN-KEYWORD" and len(parts) >= 3:
-            route_rules.append({"domain_keyword": [parts[1]], "outbound": parts[2]})
+            add_grouped_rule("domain_keyword", parts[1], parts[2])
         elif rtype in ("IP-CIDR", "IP-CIDR6") and len(parts) >= 3:
-            route_rules.append({"ip_cidr": [parts[1]], "outbound": parts[2]})
+            cidr, target = parts[1], parts[2]
+            # Avoid hijacking fake-IP traffic (198.18.0.0/16) into DIRECT
+            if enable_tun and cidr in FAKEIP_CONFLICT_CIDRS:
+                continue
+            add_grouped_rule("ip_cidr", cidr, target)
 
     flush_pending()
 
@@ -399,15 +483,16 @@ def convert_clash_to_singbox(
         dns_rules.append({"rule_set": ad_rule_sets, "action": "reject"})
     dns_rules.append({"clash_mode": "global", "server": "dns_remote"})
 
-    direct_dns_sets = [s for s in ("private_domain", "cn_domain") if s in rule_providers]
-    if direct_dns_sets:
-        # This host has no global IPv6; drop AAAA for direct/domestic domains
-        # so IPv6-preferring clients fall back to IPv4 instead of dialing an
-        # unreachable IPv6 address.
-        dns_rules.append(
-            {"query_type": ["AAAA"], "rule_set": direct_dns_sets, "action": "reject"}
-        )
-        dns_rules.append({"rule_set": direct_dns_sets, "server": "dns_direct"})
+    # Always ensure private_domain and cn_domain rule_sets exist so domestic
+    # domains resolve directly via 223.5.5.5 (with AAAA rejected) instead of
+    # falling into fake-IP, even for inline-rule subscriptions without rule-providers.
+    ensure_rule_set("private_domain")
+    ensure_rule_set("cn_domain")
+    direct_dns_sets = ["private_domain", "cn_domain"]
+    dns_rules.append(
+        {"query_type": ["AAAA"], "rule_set": direct_dns_sets, "action": "reject"}
+    )
+    dns_rules.append({"rule_set": direct_dns_sets, "server": "dns_direct"})
 
     if enable_tun:
         dns_servers.append(
