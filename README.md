@@ -38,10 +38,11 @@
 ```bash
 cd <本目录>
 
-# 1) 从 Clash YAML 文件 / 订阅 URL 重新生成并部署（会更新 config.json 与 /etc/sing-box/config.json）
-sudo ./deploy.sh "https://example.com/subscription.yaml"
-# 或
+# 1) 自动识别 Clash YAML 或原生 sing-box JSON（文件或订阅 URL），规范化/加固为本机 sing-box 1.14+ 配置并部署
+sudo ./deploy.sh "https://example.com/subscription"
+# 或本地文件（Clash YAML / 原生 sing-box JSON 均可）
 sudo ./deploy.sh /path/to/clash.yaml
+sudo ./deploy.sh /path/to/sing-box.json
 
 # 2) 仅部署当前目录已有的 config.json（不重新生成）
 sudo ./deploy.sh
@@ -762,7 +763,7 @@ tailscale ping -c 3 <peer>
 
 | 设计 | 原因 / 踩坑 |
 |---|---|
-| 输入支持本地 YAML 或订阅 URL，UA 伪装为 `clash-verge/v2.0.0` | 订阅站点通常按 UA 返回 Clash 配置 |
+| 输入支持本地文件或订阅 URL，**自动识别 Clash YAML 与原生 sing-box JSON**；UA 伪装为 `clash-verge/v2.0.0` | Clash YAML 走完整转换；原生 sing-box JSON 不原样覆盖，而是保留节点与分流、自动迁移旧版 1.11 语法（`block`/`dns` 出站→`reject`/`hijack-dns`、移除 `download_detour`）、补齐大写 `DIRECT` 出站供 drop-in 引用，并统一覆写本机 TUN/gVisor/Fake-IP/国内直连 DNS/Zashboard 模板 |
 | 代理实现 `trojan / ss / vless / vmess / hysteria2 / anytls / tuic`，不支持的直接 `ValueError` | 宁可在生成阶段显式失败，也不静默丢节点；注意 sing-box 1.14 的 `anytls` 不支持 `network` 字段 |
 | `selector` / `urltest` / `fallback` 映射为 sing-box 出站；`REJECT` 成员过滤；订阅信息占位节点（流量/到期等）自动移到 `selector` 末尾并从 `urltest/fallback` 剔除；`fallback` tolerance=5000、`url-test`=50 | 既保留面板查看流量/到期信息，又保证默认选中的是真实可用节点 |
 | 以 `REJECT` 开头的广告组不生成出站，规则目标改写为 `action: reject`；合并连续同类型同目标规则（`RULE-SET` / `DOMAIN*` / `IP-CIDR*`） | sing-box 1.13+ 移除了 `block` 出站，必须用 rule action `reject`；合并连续同类规则可把数千条内联规则压缩为数十条 |

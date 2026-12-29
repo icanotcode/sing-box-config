@@ -475,8 +475,47 @@ def convert_clash_to_singbox(
         summary = ", ".join(f"{k}x{v}" for k, v in skipped_rules.most_common())
         print(f"WARNING: skipped unsupported Clash rules: {summary}", file=sys.stderr)
 
-    # Inbounds
+    # Always ensure private_domain and cn_domain rule_sets exist so domestic
+    # domains resolve directly via 223.5.5.5 (with AAAA rejected) instead of
+    # falling into fake-IP, even for inline-rule subscriptions without rule-providers.
+    ensure_rule_set("private_domain")
+    ensure_rule_set("cn_domain")
+
     listen_port = mixed_port if mixed_port is not None else int(data.get("mixed-port", 7890))
+    tun_cfg = data.get("tun") or {}
+    return build_hardened_config(
+        outbounds=outbounds,
+        route_rules=route_rules,
+        rule_sets=rule_sets,
+        final_outbound=final_outbound,
+        main_selector=main_selector,
+        ad_rule_sets=ad_rule_sets,
+        enable_tun=enable_tun,
+        listen_port=listen_port,
+        auto_route=bool(tun_cfg.get("auto-route", True)),
+        strict_route=bool(tun_cfg.get("strict-route", False)),
+        api_listen=api_listen,
+        api_secret=str(data.get("secret", "")),
+        download_detour=download_detour,
+    )
+
+
+def build_hardened_config(
+    *,
+    outbounds: list[dict[str, Any]],
+    route_rules: list[dict[str, Any]],
+    rule_sets: list[dict[str, Any]],
+    final_outbound: str,
+    main_selector: str,
+    ad_rule_sets: list[str],
+    enable_tun: bool = True,
+    listen_port: int = 7890,
+    auto_route: bool = True,
+    strict_route: bool = False,
+    api_listen: str = "127.0.0.1:9090",
+    api_secret: str = "",
+    download_detour: str = "DIRECT",
+) -> dict[str, Any]:
     inbounds: list[dict[str, Any]] = [
         {
             "type": "mixed",
@@ -486,15 +525,14 @@ def convert_clash_to_singbox(
         }
     ]
     if enable_tun:
-        tun_cfg = data.get("tun") or {}
         inbounds.append(
             {
                 "type": "tun",
                 "tag": "tun-in",
                 "address": ["198.19.0.1/30", "fdfe:dcba:9876::1/126"],
                 "route_exclude_address": ["100.64.0.0/10", "fd7a:115c:a1e0::/48", "172.16.0.0/12"],
-                "auto_route": bool(tun_cfg.get("auto-route", True)),
-                "strict_route": bool(tun_cfg.get("strict-route", False)),
+                "auto_route": auto_route,
+                "strict_route": strict_route,
                 "stack": "gvisor",
             }
         )
@@ -521,17 +559,13 @@ def convert_clash_to_singbox(
         },
     ]
 
-    dns_rules: list[dict[str, Any]] = []
-    dns_rules.append({"clash_mode": "direct", "server": "dns_direct"})
+    dns_rules: list[dict[str, Any]] = [
+        {"clash_mode": "direct", "server": "dns_direct"},
+    ]
     if ad_rule_sets:
         dns_rules.append({"rule_set": ad_rule_sets, "action": "reject"})
     dns_rules.append({"clash_mode": "global", "server": "dns_remote"})
 
-    # Always ensure private_domain and cn_domain rule_sets exist so domestic
-    # domains resolve directly via 223.5.5.5 (with AAAA rejected) instead of
-    # falling into fake-IP, even for inline-rule subscriptions without rule-providers.
-    ensure_rule_set("private_domain")
-    ensure_rule_set("cn_domain")
     direct_dns_sets = ["private_domain", "cn_domain"]
     dns_rules.append(
         {"query_type": ["AAAA"], "rule_set": direct_dns_sets, "action": "reject"}
@@ -560,7 +594,7 @@ def convert_clash_to_singbox(
     # entirely when downloading directly.
     rule_set_detour = None if download_detour in (None, "", "DIRECT") else download_detour
 
-    config: dict[str, Any] = {
+    return {
         "log": {
             "level": "info",
             "timestamp": True,
@@ -596,7 +630,7 @@ def convert_clash_to_singbox(
                     if rule_set_detour
                     else {}
                 ),
-                "secret": data.get("secret", ""),
+                "secret": api_secret,
                 "default_mode": "rule",
             },
             "cache_file": {
@@ -606,30 +640,231 @@ def convert_clash_to_singbox(
         },
     }
 
-    return config
+
+def detect_input_format(data: Any) -> str:
+    if not isinstance(data, dict):
+        raise ValueError("Unrecognized config format: top-level document must be a mapping/object")
+    if isinstance(data.get("outbounds"), list) and "proxies" not in data and "proxy-groups" not in data:
+        return "singbox"
+    if any(k in data for k in ("proxies", "proxy-groups", "rules", "rule-providers")):
+        return "clash"
+    raise ValueError("Unrecognized config format: expected Clash YAML or sing-box JSON")
 
 
-def load_yaml_source(source: str) -> dict[str, Any]:
+def normalize_singbox_config(
+    data: dict[str, Any],
+    enable_tun: bool = True,
+    mixed_port: int | None = None,
+    api_listen: str = "127.0.0.1:9090",
+    download_detour: str = "DIRECT",
+) -> dict[str, Any]:
+    """Harden a native sing-box JSON subscription for this host (sing-box 1.14+, TUN/gVisor, IPv4-only CN DNS)."""
+    raw_outbounds = list(data.get("outbounds") or [])
+    block_tags: set[str] = set()
+    dns_tags: set[str] = set()
+    direct_tag: str | None = None
+
+    for o in raw_outbounds:
+        otype = o.get("type")
+        tag = o.get("tag", "")
+        if otype == "block":
+            block_tags.add(tag)
+        elif otype == "dns":
+            dns_tags.add(tag)
+        elif otype == "direct" and direct_tag is None:
+            direct_tag = tag
+
+    if direct_tag is None:
+        direct_tag = "DIRECT"
+
+    removed_tags = block_tags | dns_tags
+    proxy_node_tags = {
+        o.get("tag", "")
+        for o in raw_outbounds
+        if o.get("type") not in ("selector", "urltest", "direct", "block", "dns")
+    }
+
+    outbounds: list[dict[str, Any]] = []
+    has_uppercase_direct = False
+    selector_tags: list[str] = []
+
+    for o in raw_outbounds:
+        otype = o.get("type")
+        tag = o.get("tag", "")
+        if otype in ("block", "dns"):
+            continue
+        o_copy = dict(o)
+        if otype == "direct" and tag == "DIRECT":
+            has_uppercase_direct = True
+        elif otype in ("selector", "urltest"):
+            members = [m for m in (o_copy.get("outbounds") or []) if m not in removed_tags]
+            if not members:
+                members = [direct_tag]
+            real_members = [m for m in members if not (m in proxy_node_tags and is_info_node(m))]
+            info_members = [m for m in members if m in proxy_node_tags and is_info_node(m)]
+            if otype == "urltest":
+                o_copy["outbounds"] = real_members or members
+            else:
+                o_copy["outbounds"] = real_members + info_members
+                selector_tags.append(tag)
+            if o_copy.get("default") in removed_tags:
+                o_copy.pop("default", None)
+        outbounds.append(o_copy)
+
+    # Always ensure uppercase `DIRECT` outbound exists so drop-ins like
+    # 01-direct-allow.json never fail when upstream JSON uses lowercase `direct`.
+    if not has_uppercase_direct:
+        outbounds.append({"type": "direct", "tag": "DIRECT"})
+
+    main_selector = "🚀 选择节点"
+    if main_selector not in selector_tags:
+        main_selector = selector_tags[0] if selector_tags else (outbounds[0]["tag"] if outbounds else direct_tag)
+
+    raw_route = data.get("route") or {}
+    rule_sets: list[dict[str, Any]] = []
+    rule_set_tags: set[str] = set()
+    for rs in raw_route.get("rule_set") or []:
+        rs_copy = dict(rs)
+        # sing-box 1.14 deprecates rule_set.download_detour in favor of default_http_client
+        rs_copy.pop("download_detour", None)
+        rule_sets.append(rs_copy)
+        if rs_copy.get("tag"):
+            rule_set_tags.add(rs_copy["tag"])
+
+    for tag in ("private_domain", "cn_domain"):
+        if tag not in rule_set_tags:
+            url, fmt = BUILTIN_RULE_SETS[tag]
+            rule_sets.append(
+                {
+                    "tag": tag,
+                    "type": "remote",
+                    "format": fmt,
+                    "url": url,
+                    "update_interval": "86400s",
+                }
+            )
+            rule_set_tags.add(tag)
+
+    route_rules: list[dict[str, Any]] = [
+        {"action": "sniff"},
+        {"protocol": "dns", "action": "hijack-dns"},
+        {"clash_mode": "direct", "outbound": direct_tag},
+        {"clash_mode": "global", "outbound": main_selector},
+        {"ip_is_private": True, "outbound": direct_tag},
+    ]
+
+    ad_rule_sets: list[str] = []
+    for r in raw_route.get("rules") or []:
+        if not isinstance(r, dict):
+            continue
+        r_copy = dict(r)
+        # Drop rules superseded by our canonical prefix
+        if r_copy.get("action") in ("sniff", "hijack-dns"):
+            continue
+        if r_copy.get("outbound") in dns_tags:
+            continue
+        if r_copy.get("clash_mode") in ("direct", "global"):
+            continue
+        if r_copy == {"ip_is_private": True, "outbound": direct_tag}:
+            continue
+        # Migrate legacy block outbound -> reject action
+        if r_copy.get("outbound") in block_tags:
+            r_copy.pop("outbound", None)
+            r_copy["action"] = "reject"
+        # Drop stale inbound tag references since we normalize inbounds
+        r_copy.pop("inbound", None)
+        # Avoid fake-IP CIDR conflict in TUN mode
+        if enable_tun and "ip_cidr" in r_copy:
+            cidrs = r_copy["ip_cidr"]
+            if isinstance(cidrs, str):
+                cidrs = [cidrs]
+            filtered = [c for c in cidrs if c not in FAKEIP_CONFLICT_CIDRS]
+            if not filtered:
+                continue
+            r_copy["ip_cidr"] = filtered
+        if r_copy.get("action") == "reject" and r_copy.get("rule_set"):
+            rs_val = r_copy["rule_set"]
+            for s in ([rs_val] if isinstance(rs_val, str) else rs_val):
+                if s not in ad_rule_sets:
+                    ad_rule_sets.append(s)
+        route_rules.append(r_copy)
+
+    final_outbound = raw_route.get("final") or main_selector
+    if final_outbound in removed_tags:
+        final_outbound = main_selector
+
+    listen_port = mixed_port if mixed_port is not None else 7890
+    api_secret = str(((data.get("experimental") or {}).get("clash_api") or {}).get("secret", ""))
+
+    return build_hardened_config(
+        outbounds=outbounds,
+        route_rules=route_rules,
+        rule_sets=rule_sets,
+        final_outbound=final_outbound,
+        main_selector=main_selector,
+        ad_rule_sets=ad_rule_sets,
+        enable_tun=enable_tun,
+        listen_port=listen_port,
+        api_listen=api_listen,
+        api_secret=api_secret,
+        download_detour=download_detour,
+    )
+
+
+def convert_source_to_singbox(
+    data: dict[str, Any],
+    enable_tun: bool = True,
+    mixed_port: int | None = None,
+    api_listen: str = "127.0.0.1:9090",
+    download_detour: str = "DIRECT",
+) -> tuple[str, dict[str, Any]]:
+    fmt = detect_input_format(data)
+    if fmt == "singbox":
+        return fmt, normalize_singbox_config(
+            data,
+            enable_tun=enable_tun,
+            mixed_port=mixed_port,
+            api_listen=api_listen,
+            download_detour=download_detour,
+        )
+    return fmt, convert_clash_to_singbox(
+        data,
+        enable_tun=enable_tun,
+        mixed_port=mixed_port,
+        api_listen=api_listen,
+        download_detour=download_detour,
+    )
+
+
+def load_source(source: str) -> dict[str, Any]:
     if source.startswith(("http://", "https://")):
         req = urllib.request.Request(source, headers={"User-Agent": "clash-verge/v2.0.0"})
         with urllib.request.urlopen(req, timeout=20) as resp:
             raw = resp.read().decode("utf-8")
+    else:
+        raw = Path(source).read_text(encoding="utf-8")
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
         return yaml.safe_load(raw)
-    with open(source, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+
+
+load_yaml_source = load_source
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Convert Clash YAML to sing-box 1.14+ JSON config")
-    parser.add_argument("source", help="Path to Clash YAML file or subscription URL")
+    parser = argparse.ArgumentParser(
+        description="Auto-detect Clash YAML or sing-box JSON and output hardened sing-box 1.14+ config"
+    )
+    parser.add_argument("source", help="Path or URL to Clash YAML or sing-box JSON subscription")
     parser.add_argument("-o", "--output", default="config.json", help="Output sing-box JSON path")
     parser.add_argument("--no-tun", action="store_true", help="Disable TUN inbound (mixed proxy only)")
-    parser.add_argument("--port", type=int, default=None, help="Override mixed inbound port (default: from YAML or 7890)")
+    parser.add_argument("--port", type=int, default=None, help="Override mixed inbound port (default: from input or 7890)")
     parser.add_argument("--api", default="127.0.0.1:9090", help="Clash API listen address (default: 127.0.0.1:9090)")
     args = parser.parse_args()
 
-    data = load_yaml_source(args.source)
-    config = convert_clash_to_singbox(
+    data = load_source(args.source)
+    fmt, config = convert_source_to_singbox(
         data,
         enable_tun=not args.no_tun,
         mixed_port=args.port,
@@ -639,7 +874,8 @@ def main() -> int:
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"Wrote {out_path} ({len(config['outbounds'])} outbounds, {len(config['route']['rule_set'])} rule_sets)")
+    label = "sing-box JSON (hardened)" if fmt == "singbox" else "Clash YAML (converted)"
+    print(f"[{label}] Wrote {out_path} ({len(config['outbounds'])} outbounds, {len(config['route']['rule_set'])} rule_sets)")
     return 0
 
 
