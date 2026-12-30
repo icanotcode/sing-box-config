@@ -19,9 +19,11 @@
 .
 ├── 00-tailscale.json         # Tailscale DNS drop-in（-C 目录合并，00- 排在 config.json 前）
 ├── 01-direct-allow.json      # 误杀域名直连白名单 drop-in（排在广告拦截规则前）
-├── clash2singbox.py          # Clash YAML → sing-box JSON 转换器
-├── config.json               # 当前生效配置的副本（某次生成/修改后的快照）
-├── deploy.sh                 # 校验、安装到 /etc/sing-box、重启服务、处理 rp_filter
+├── clash2singbox.py          # Clash YAML / sing-box JSON 自动识别与加固生成器（含 --mobile）
+├── config.json               # 当前生效的桌面端配置快照
+├── deploy.sh                 # 校验、安装到 /etc/sing-box、刷新手机配置、重启服务、处理 rp_filter
+├── mobile-profiles/          # 手机端专属输出目录（SFA Android / SFI iOS 单文件配置）
+│   └── sing-box-mobile.json  # 手机通用单文件配置（deploy.sh 会自动同步刷新）
 └── README.md                 # 本文件（使用说明 + 问题记录）
 ```
 
@@ -52,10 +54,14 @@ python3 clash2singbox.py <source> -o config.json
 
 # 4) 只启用混合代理端口、不启用 TUN（不需要 root 路由）
 python3 clash2singbox.py <source> --no-tun -o config.json
+
+# 5) 单独生成手机端单文件配置（SFA Android / SFI iOS 通用），默认输出到 mobile-profiles/sing-box-mobile.json
+python3 clash2singbox.py <source> --mobile
 ```
 
 常用参数（`clash2singbox.py`）：
 
+- `--mobile`：生成手机端（SFA Android / SFI iOS）通用单文件配置（默认输出到 `mobile-profiles/sing-box-mobile.json`）；自动合并 `01-direct-allow.json` 白名单、使用 `stack: system` + `strict_route: true`、保留蜂窝网 IPv6（不丢弃国内 `AAAA`）、移除 `clash_api`/Zashboard 以适配 iOS 50MB 内存限制
 - `--port 7890`：覆盖 mixed 入站端口（默认取订阅里的 `mixed-port`，否则 7890）
 - `--api 127.0.0.1:9090`：Clash API 监听地址
 - `--no-tun`：不生成 TUN 入站，也不生成 `dns_fakeip`

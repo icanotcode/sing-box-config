@@ -259,12 +259,38 @@ def is_info_node(name: str) -> bool:
     return any(k in name for k in INFO_NODE_KEYWORDS)
 
 
+def load_allowlist_domains(path: Path | None) -> list[str]:
+    """Extract domain_suffix entries from an allowlist drop-in (e.g. 01-direct-allow.json)."""
+    if path is None or not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    domains: list[str] = []
+    for section in ("dns", "route"):
+        for r in (data.get(section) or {}).get("rules") or []:
+            if not isinstance(r, dict):
+                continue
+            if r.get("action") == "reject":
+                continue
+            ds = r.get("domain_suffix") or []
+            if isinstance(ds, str):
+                ds = [ds]
+            for d in ds:
+                if d not in domains:
+                    domains.append(d)
+    return domains
+
+
 def convert_clash_to_singbox(
     data: dict[str, Any],
     enable_tun: bool = True,
     mixed_port: int | None = None,
     api_listen: str = "127.0.0.1:9090",
     download_detour: str = "DIRECT",
+    mobile: bool = False,
+    allowlist_domains: list[str] | None = None,
 ) -> dict[str, Any]:
     proxies = data.get("proxies", [])
     proxy_groups = data.get("proxy-groups", [])
@@ -372,6 +398,8 @@ def convert_clash_to_singbox(
         {"clash_mode": "global", "outbound": main_selector},
         {"ip_is_private": True, "outbound": "DIRECT"},
     ]
+    if allowlist_domains:
+        route_rules.append({"domain_suffix": list(allowlist_domains), "outbound": "DIRECT"})
 
     final_outbound = main_selector
     # Group consecutive same-(match_key, target/reject) rules to keep config compact
@@ -497,6 +525,8 @@ def convert_clash_to_singbox(
         api_listen=api_listen,
         api_secret=str(data.get("secret", "")),
         download_detour=download_detour,
+        mobile=mobile,
+        allowlist_domains=allowlist_domains,
     )
 
 
@@ -515,27 +545,44 @@ def build_hardened_config(
     api_listen: str = "127.0.0.1:9090",
     api_secret: str = "",
     download_detour: str = "DIRECT",
+    mobile: bool = False,
+    allowlist_domains: list[str] | None = None,
 ) -> dict[str, Any]:
-    inbounds: list[dict[str, Any]] = [
-        {
-            "type": "mixed",
-            "tag": "mixed-in",
-            "listen": "127.0.0.1",
-            "listen_port": listen_port,
-        }
-    ]
-    if enable_tun:
+    inbounds: list[dict[str, Any]] = []
+    if mobile:
+        # SFA (Android) / SFI (iOS): single TUN inbound, system stack for low
+        # battery & iOS 50MB memory limit, strict_route enabled, no local mixed-in.
         inbounds.append(
             {
                 "type": "tun",
                 "tag": "tun-in",
-                "address": ["198.19.0.1/30", "fdfe:dcba:9876::1/126"],
-                "route_exclude_address": ["100.64.0.0/10", "fd7a:115c:a1e0::/48", "172.16.0.0/12"],
-                "auto_route": auto_route,
-                "strict_route": strict_route,
-                "stack": "gvisor",
+                "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"],
+                "auto_route": True,
+                "strict_route": True,
+                "stack": "system",
             }
         )
+    else:
+        inbounds.append(
+            {
+                "type": "mixed",
+                "tag": "mixed-in",
+                "listen": "127.0.0.1",
+                "listen_port": listen_port,
+            }
+        )
+        if enable_tun:
+            inbounds.append(
+                {
+                    "type": "tun",
+                    "tag": "tun-in",
+                    "address": ["198.19.0.1/30", "fdfe:dcba:9876::1/126"],
+                    "route_exclude_address": ["100.64.0.0/10", "fd7a:115c:a1e0::/48", "172.16.0.0/12"],
+                    "auto_route": auto_route,
+                    "strict_route": strict_route,
+                    "stack": "gvisor",
+                }
+            )
 
     # DNS (sing-box 1.12+ / 1.14+ typed server format)
     dns_servers: list[dict[str, Any]] = [
@@ -562,17 +609,23 @@ def build_hardened_config(
     dns_rules: list[dict[str, Any]] = [
         {"clash_mode": "direct", "server": "dns_direct"},
     ]
+    if allowlist_domains:
+        dns_rules.append({"domain_suffix": list(allowlist_domains), "server": "dns_direct"})
     if ad_rule_sets:
         dns_rules.append({"rule_set": ad_rule_sets, "action": "reject"})
     dns_rules.append({"clash_mode": "global", "server": "dns_remote"})
 
     direct_dns_sets = ["private_domain", "cn_domain"]
-    dns_rules.append(
-        {"query_type": ["AAAA"], "rule_set": direct_dns_sets, "action": "reject"}
-    )
+    if not mobile:
+        # Desktop host has no global IPv6; mobile cellular networks usually have
+        # native IPv6, so only reject domestic AAAA on desktop.
+        dns_rules.append(
+            {"query_type": ["AAAA"], "rule_set": direct_dns_sets, "action": "reject"}
+        )
     dns_rules.append({"rule_set": direct_dns_sets, "server": "dns_direct"})
 
-    if enable_tun:
+    use_fakeip = mobile or enable_tun
+    if use_fakeip:
         dns_servers.append(
             {
                 "tag": "dns_fakeip",
@@ -593,6 +646,28 @@ def build_hardened_config(
     # ("detour to an empty direct outbound makes no sense"), so omit the detour
     # entirely when downloading directly.
     rule_set_detour = None if download_detour in (None, "", "DIRECT") else download_detour
+
+    experimental: dict[str, Any] = {
+        "cache_file": {
+            "enabled": True,
+            "store_fakeip": use_fakeip,
+        },
+    }
+    if not mobile:
+        # SFA/SFI ship with native UI; omit clash_api/Zashboard on mobile to
+        # save memory (especially under iOS's 50MB NetworkExtension limit).
+        experimental["clash_api"] = {
+            "external_controller": api_listen,
+            "external_ui": "ui",
+            "external_ui_download_url": "https://gh-proxy.com/https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip",
+            **(
+                {"external_ui_download_detour": rule_set_detour}
+                if rule_set_detour
+                else {}
+            ),
+            "secret": api_secret,
+            "default_mode": "rule",
+        }
 
     return {
         "log": {
@@ -620,24 +695,7 @@ def build_hardened_config(
             "default_http_client": "rule-set-direct",
             "default_domain_resolver": "dns_local",
         },
-        "experimental": {
-            "clash_api": {
-                "external_controller": api_listen,
-                "external_ui": "ui",
-                "external_ui_download_url": "https://gh-proxy.com/https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip",
-                **(
-                    {"external_ui_download_detour": rule_set_detour}
-                    if rule_set_detour
-                    else {}
-                ),
-                "secret": api_secret,
-                "default_mode": "rule",
-            },
-            "cache_file": {
-                "enabled": True,
-                "store_fakeip": enable_tun,
-            },
-        },
+        "experimental": experimental,
     }
 
 
@@ -657,6 +715,8 @@ def normalize_singbox_config(
     mixed_port: int | None = None,
     api_listen: str = "127.0.0.1:9090",
     download_detour: str = "DIRECT",
+    mobile: bool = False,
+    allowlist_domains: list[str] | None = None,
 ) -> dict[str, Any]:
     """Harden a native sing-box JSON subscription for this host (sing-box 1.14+, TUN/gVisor, IPv4-only CN DNS)."""
     raw_outbounds = list(data.get("outbounds") or [])
@@ -752,6 +812,8 @@ def normalize_singbox_config(
         {"clash_mode": "global", "outbound": main_selector},
         {"ip_is_private": True, "outbound": direct_tag},
     ]
+    if allowlist_domains:
+        route_rules.append({"domain_suffix": list(allowlist_domains), "outbound": direct_tag})
 
     ad_rule_sets: list[str] = []
     for r in raw_route.get("rules") or []:
@@ -808,6 +870,8 @@ def normalize_singbox_config(
         api_listen=api_listen,
         api_secret=api_secret,
         download_detour=download_detour,
+        mobile=mobile,
+        allowlist_domains=allowlist_domains,
     )
 
 
@@ -817,6 +881,8 @@ def convert_source_to_singbox(
     mixed_port: int | None = None,
     api_listen: str = "127.0.0.1:9090",
     download_detour: str = "DIRECT",
+    mobile: bool = False,
+    allowlist_domains: list[str] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     fmt = detect_input_format(data)
     if fmt == "singbox":
@@ -826,6 +892,8 @@ def convert_source_to_singbox(
             mixed_port=mixed_port,
             api_listen=api_listen,
             download_detour=download_detour,
+            mobile=mobile,
+            allowlist_domains=allowlist_domains,
         )
     return fmt, convert_clash_to_singbox(
         data,
@@ -833,6 +901,8 @@ def convert_source_to_singbox(
         mixed_port=mixed_port,
         api_listen=api_listen,
         download_detour=download_detour,
+        mobile=mobile,
+        allowlist_domains=allowlist_domains,
     )
 
 
@@ -857,11 +927,20 @@ def main() -> int:
         description="Auto-detect Clash YAML or sing-box JSON and output hardened sing-box 1.14+ config"
     )
     parser.add_argument("source", help="Path or URL to Clash YAML or sing-box JSON subscription")
-    parser.add_argument("-o", "--output", default="config.json", help="Output sing-box JSON path")
+    parser.add_argument(
+        "-o",
+        "--output",
+        default=None,
+        help="Output sing-box JSON path (default: config.json, or mobile-profiles/sing-box-mobile.json with --mobile)",
+    )
+    parser.add_argument("--mobile", action="store_true", help="Generate single-file profile for SFA (Android) / SFI (iOS)")
     parser.add_argument("--no-tun", action="store_true", help="Disable TUN inbound (mixed proxy only)")
     parser.add_argument("--port", type=int, default=None, help="Override mixed inbound port (default: from input or 7890)")
     parser.add_argument("--api", default="127.0.0.1:9090", help="Clash API listen address (default: 127.0.0.1:9090)")
     args = parser.parse_args()
+
+    script_dir = Path(__file__).resolve().parent
+    allowlist_domains = load_allowlist_domains(script_dir / "01-direct-allow.json") if args.mobile else None
 
     data = load_source(args.source)
     fmt, config = convert_source_to_singbox(
@@ -869,13 +948,22 @@ def main() -> int:
         enable_tun=not args.no_tun,
         mixed_port=args.port,
         api_listen=args.api,
+        mobile=args.mobile,
+        allowlist_domains=allowlist_domains,
     )
 
-    out_path = Path(args.output)
+    if args.output is not None:
+        out_path = Path(args.output)
+    elif args.mobile:
+        out_path = script_dir / "mobile-profiles" / "sing-box-mobile.json"
+    else:
+        out_path = Path("config.json")
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    target_tag = "mobile SFA/SFI" if args.mobile else "desktop"
     label = "sing-box JSON (hardened)" if fmt == "singbox" else "Clash YAML (converted)"
-    print(f"[{label}] Wrote {out_path} ({len(config['outbounds'])} outbounds, {len(config['route']['rule_set'])} rule_sets)")
+    print(f"[{label} -> {target_tag}] Wrote {out_path} ({len(config['outbounds'])} outbounds, {len(config['route']['rule_set'])} rule_sets)")
     return 0
 
 

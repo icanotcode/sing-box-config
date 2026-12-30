@@ -34,6 +34,18 @@ if [[ $# -ge 1 ]]; then
   install -m "$CONF_MODE" -o "$CONF_OWNER" -g "$CONF_GROUP" "$SRC" "$DIR/config.json"
 fi
 
+# Always refresh the single-file mobile profile (SFA Android / SFI iOS) in mobile-profiles/
+MOBILE_DIR="$DIR/mobile-profiles"
+MOBILE_OUT="$MOBILE_DIR/sing-box-mobile.json"
+MOBILE_TMP="$(mktemp /tmp/sing-box-mobile-XXXXXX.json)"
+python3 "$DIR/clash2singbox.py" "$DIR/config.json" --mobile -o "$MOBILE_TMP"
+sing-box check -c "$MOBILE_TMP"
+DIR_OWNER=$(stat -c '%u' "$DIR")
+DIR_GROUP=$(stat -c '%g' "$DIR")
+install -d -m 755 -o "$DIR_OWNER" -g "$DIR_GROUP" "$MOBILE_DIR"
+install -m 644 -o "$DIR_OWNER" -g "$DIR_GROUP" "$MOBILE_TMP" "$MOBILE_OUT"
+rm -f -- "$MOBILE_TMP"
+
 # Persist and apply the kernel settings required by auto_route + gvisor:
 # rp_filter must be loose (2), not strict (1). If UFW is installed, update its
 # sysctl file (applied on boot and every `ufw reload`); otherwise use a
