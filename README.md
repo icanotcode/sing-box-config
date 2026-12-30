@@ -8,6 +8,7 @@
 - 第二部分：问题记录（Chrome 无法安装扩展的根因、证据、修复与验证）
 - 第三部分：脚本设计缘由与踩坑索引（为什么是这些固定值、为什么不用 auto_redirect、为什么统一到 deploy.sh）
 - 第四部分：Windows 虚拟机（Omarchy `omarchy windows vm`）问题与踩坑记录
+- 第五部分：实战演进教程——从踩坑时间线理解 sing-box 核心机制（桌面端 + 手机端 SFA/SFI）
 
 ---
 
@@ -979,4 +980,134 @@ tailscale ping -c 3 <peer>       # 期望 via <公网IP>:41641，而非 DERP
 
   如果启动后发现 Windows 内/容器下载微软资源超时，先检查 `Ⓜ️ Microsoft` 是否又回到 `DIRECT`（sing-box 重启后会重置），切到代理即可；其余容器联网走 sing-box 的 TUN 规则，无需再改 UFW 或 `auto_redirect`。
 - 如果以后再改 sing-box 的 Fake-IP 段、绕过通道或 `deploy.sh`，请回看第三部分的设计约束，并在改动后按第一部分自检清单 + 第四部分 4.3 验证宿主机、VM、Tailscale、Chrome 四者。
+
+---
+
+# 第五部分：实战演进教程——从踩坑时间线理解 sing-box 核心机制（桌面端 + 手机端 SFA/SFI）
+
+> **为什么要读这一部分？**
+> 网上随便抄一份 `sing-box` 配置通常也能跑起来，但只要一遇到**国内网站白屏、换新机场订阅、升级系统内核、或者把配置搬到手机端（SFA / SFI）**，就很容易彻底懵掉。
+> 本章按真实排查与迭代的时间线，把「**发生了什么问题 → 底层为什么会这样 → 我们如何把解法固化进脚本**」串成一篇连贯教程。读完之后，你不仅能一键用好这套工具，还能真正看懂每一项配置存在的理由。
+
+---
+
+## 5.1 时间线总览
+
+```
+[1] 抖音商家中心白屏        ──▶ 学会排查 DNS 误杀、理解规则优先级与 drop-in 白名单
+[2] 切换 anytls 内联订阅    ──▶ 理解 7 大代理协议、.srs 规则集演进、内联规则无损压缩
+[3] 布局“任意订阅通吃”      ──▶ 理解为什么机场原生 sing-box JSON 不能原样覆盖，必须加固
+[4] 扩展到手机端 SFA / SFI  ──▶ 理解桌面 vs 手机四大差异、type: local DNS、clash_api 真相
+[5] 1.15 tun.stack 弃用告警 ──▶ 彻底搞懂 TUN 协议栈演进（system → gvisor → 1.15 原生栈）
+```
+
+---
+
+## 5.2 阶段一：抖音商家中心白屏——理解规则优先级与 Drop-in 白名单
+
+### 遇到了什么问题？
+访问 `https://business.douyin.com/` 时，主站 HTML 本身走直连返回 `200 OK`，但浏览器里呈现**完全白屏**；甚至在面板里切到 `direct` 模式依然打不开。
+
+### 底层发生了什么？
+用 Chrome 抓取 `--log-net-log` 后真相大白：
+1. 页面主程序（`lib-vue`、`index.js`、`index.css` 等 8 个核心资源）托管在 `lf3-ad-platform.byteadverts.com`。因为域名里带有 `adverts`，被代理层的双广告规则（`秋风广告规则` + `anti_ad_domain`）在 DNS 阶段直接 `reject`，全部报 `ERR_NAME_NOT_RESOLVED`。
+2. 当时 `dns.rules` 里广告拦截排在 `clash_mode: direct` **之前**，所以切到直连模式也绕不过广告拦截。
+
+### 你应该掌握的设计原则
+- **DNS 级去广告是“按域名一刀切”**：遇到误杀时，不要去改主配置 `config.json`（下次更新订阅会被覆盖），而是利用 `sing-box -C` 按文件名字典序合并的特性，维护独立的 **`01-direct-allow.json`**（同时在 `dns.rules` 和 `route.rules` 最前面放行，防止 TUN 嗅探 SNI 后仍被路由层的广告规则拦下）。
+- **`clash_mode: direct` 必须排在广告拦截之前**：这样以后怀疑某个网站被代理搞坏时，一键切 `direct` 就能立刻验证。
+
+---
+
+## 5.3 阶段二：切换新机场订阅——看懂代理协议、`.srs` 规则集与内联压缩
+
+### 遇到了什么问题？
+换了一个新机场订阅后，先是报错 `Unsupported proxy type 'anytls'`；适配协议后又发现新机场用的是 **4,099 条内联规则 + `GEOIP,CN`**（不含 `rule-providers`），暴露出三个隐蔽坑：国内 IP 漏进代理、国内域名全走 Fake-IP 且与内联规则 `198.18.0.0/15` 冲突、流量/到期占位节点排在策略组首位导致默认选到假节点。
+
+### 借这个契机搞懂 3 个核心概念
+
+#### 1）主流代理协议太多看不懂？按三大流派记就行
+| 流派 | 代表协议 | 特点与适用场景 |
+|---|---|---|
+| 轻量老派 / 专线 | `ss`（Shadowsocks） | 结构简单、开销最低；现多配合 IPLC/IEPL 专线使用 |
+| 伪装 HTTPS（走 TCP，最稳） | `vmess`、`trojan`、`vless`、`anytls` | 伪装成正常 HTTPS 流量，几乎不受运营商/公司网络限制；`anytls` 是新一代抗 TLS 指纹特征协议，连接复用效率高 |
+| 暴力提速（走 UDP / QUIC） | `hysteria2`、`tuic` | 弱网/晚高峰抗丢包极强；`hysteria2` 偏暴力拉满带宽，`tuic` 偏低延迟；缺点是部分宽带/公司网会限速 UDP |
+
+> 日常使用无需纠结协议名：`clash2singbox.py` 已覆盖以上全部 7 种协议，在面板里挑**延迟低、稳定**的地区节点即可。
+
+#### 2）为什么大家都在用二进制 `.srs` 规则集，而不是传统 `GeoIP.dat`？
+- 传统内核加载整个 `.dat`/`.db` 地理库会吃掉大量内存，在 **iOS 50MB 内存限制**下极易闪退。`sing-box` 率先推广按需加载的二进制 `.srs` 规则集（`rule_set`），内存占用极低、匹配极快，且在 `1.12+` 彻底移除了旧 `.db` 规则。
+- **那为什么我们还要在脚本里处理 `GEOIP,CN`？** 并非开倒车去用 `.dat`，而是**“对外兼容机场旧写法，对内全部落地为 `.srs`”**——脚本看到 Clash 订阅里的 `GEOIP,CN` 时，自动翻译成 MetaCubeX 的二进制 `cn.srs`（`rule_set: ["cn_ip"]`），并自动补齐 `cn_domain.srs` 和 `private_domain.srs` 给国内直连 DNS 使用。
+
+#### 3）把 4,099 条内联规则压缩成 170 条，会不会导致分流不精细或漏掉？
+**完全不会，100% 语义等价。**
+脚本只把**紧挨着的、同类型、同目标**的多条规则装进同一个数组（例如连续 200 条 `DOMAIN-SUFFIX,xxx,Scholar` 合并为 1 条 `{"domain_suffix": [...], "outbound": "Scholar"}`）。在 `sing-box` 中，同一数组内部是 **OR** 关系；只要目标或类型一变就立刻断开新起一条，**严格保留原有从上到下的匹配优先级**。唯一刻意剔除的是会劫持本机 Fake-IP（`198.18.0.0/16`）的冲突网段 `198.18.0.0/15`。
+
+---
+
+## 5.4 阶段三：为什么原生 sing-box 订阅不能直接“原样部署”？
+
+很多人以为：既然我用的是 `sing-box`，那机场直接给的原生 sing-box JSON 链接直接放进 `/etc/sing-box/config.json` 不就行了？
+
+**实操中这恰恰是大坑：**
+- 机场给的原生 JSON 往往还停留在 `1.11/1.12` 旧语法（带已移除的 `block`/`dns` 出站、已弃用的 `download_detour`）；
+- 网段和协议栈不贴合你的宿主机（比如 `172.19.0.1/30` 撞 Docker、`system` 栈撞 Linux 7.3 内核、缺国内 `AAAA` 处理、用小写 `direct` 导致 `01-direct-allow.json` 报错）。
+
+**正确做法（已固化进 `clash2singbox.py`）**：自动识别输入格式（Clash YAML 或原生 sing-box JSON）——如果是原生 sing-box JSON，**只保留它的节点、策略组和分流规则**，自动迁移旧语法、补齐大写 `DIRECT` 出站、后置占位节点，并统一套用本机加固后的 TUN / DNS / Fake-IP 模板。
+
+---
+
+## 5.5 阶段四：从电脑走向手机（SFA Android / SFI iOS）——四大差异与 `clash_api` 真相
+
+把同一份订阅搬到手机官方客户端 **SFA（Android）** 和 **SFI（iOS）** 时，不能直接照搬电脑配置，原因有四点：
+
+| 维度 | Linux 桌面端 | 手机端（SFA / SFI，`--mobile`） | 原因 |
+|---|---|---|---|
+| 配置文件形态 | `-C` 目录合并多个 drop-in | 单个自包含 JSON（`mobile-profiles/sing-box-mobile.json`） | 手机 App 每个 Profile 是单文件，白名单必须自动内联合并 |
+| 基础解析器 `dns_local` | UDP `223.5.5.5` | **`type: "local"`** | 手机走 `VpnService` / DHCP 原生解析，兼容酒店/校园认证 Wi-Fi、屏蔽 UDP 53 的公司网和纯 IPv6 5G NAT64 网络 |
+| 国内 IPv6（`AAAA`） | 丢弃 `AAAA`（本机无公网 IPv6） | **保留 `AAAA`** | 手机 4G/5G 蜂窝网普遍具备原生 IPv6 |
+| `experimental.clash_api` | 监听 `127.0.0.1:9090` + Zashboard | 最小化 `{"default_mode": "rule"}` | 见下方说明 |
+
+### 顺手澄清一个常见误区：`clash_api` 到底管什么？
+- **「Groups（出站组）切节点」本身不依赖 `clash_api`**：SFA/SFI 通过 `libbox` 直接读取配置里的 `selector` / `urltest` 出站（连接启动后即可在 Groups 页面点选切换；如果订阅只有裸节点没有策略组，脚本会自动补建 `Proxies` 选择器）。
+- **真正依赖 `clash_api` 的是「模式切换（Rule / Global / Direct）」**：因为我们的规则里写了 `clash_mode: "direct"` 和 `clash_mode: "global"`，保留最小化 `"clash_api": {"default_mode": "rule"}`（不写 `external_controller` 和 `external_ui`）即可在进程内开启模式切换，同时**不开监听端口、不下载网页前端**，完全贴合 iOS 50MB 内存上限。
+
+---
+
+## 5.6 阶段五：1.15 `tun.stack` 弃用告警——彻底搞懂 TUN 协议栈演进
+
+### 发生了什么？
+手机端（已升级至 `sing-box 1.15.0+`）导入配置后弹出提示：
+> `'stack' option in TUN 已在 sing-box 1.15.0 中被弃用，且将在 1.17.0 中被移除`
+
+### 沿着时间线看懂三代 TUN 协议栈的演进
+
+1. **为什么 1.14 时代电脑被迫选 `gvisor`？**
+   - `1.14` 里的 `system` / `mixed` 栈依赖“把 TCP 包改写后重新注入 Linux 内核 `tun0`，借道内核 TCP 栈”。但在 Linux `7.1+` 内核上触发了上游 `sing-tun` #98 回归，TCP 包无法正确重注入，导致宿主机和 VM 断流。
+   - `gvisor` 是纯用户态 TCP/IP 协议栈，不把包注回内核，因此绕过了这个 Bug。
+2. **那 1.15 放弃 `system` 栈、改用自研用户态栈，岂不是丢掉了“Linux 内核优势”？**
+   - **没有丢！** 真正决定跨国网速的**外网出站**（`sing-box` 连向海外代理服务器）依然走 Linux 真实内核 Socket，内核的 TCP/BBR 拥塞控制与硬件加速全部照常生效。
+   - TUN 协议栈只负责**本机 App ↔ 本机 `sing-box` 进程之间**这 0.1ms 的本地中转。旧的 `system` 栈反而要在内核与用户态之间来回穿越多次，还极易被操作系统内核更新搞炸。
+3. **1.15 原生 `sing-tun` 栈到底砍掉了 `gvisor` 的哪些冗余？**
+   - **砍掉无关 OS 网络层**：`gVisor` 是给容器沙箱造的通用迷你内核，带着完整的虚拟网卡、路由表、ARP/NDP、组播、iptables 钩子、Raw Socket、全套 ICMP；而 TUN 代理只需要把 IP 包拆成 TCP/UDP 流交给代理出站。
+   - **砍掉重型包对象与 GC 压力**：`gVisor` 的 `PacketBuffer`/`View`/多层锁与定时器在 Go 里产生大量堆分配，容易把 iOS 50MB 内存撑爆；原生栈复用 `sing` 生态内存池（`buf.Buffer`），大幅降低内存、拷贝与耗电。
+   - **简化公网重型 TCP 逻辑**：本机内存环回几乎零丢包、零乱序、RTT < 0.1ms，无需跑面向公网的复杂拥塞探测和重排树，精简状态机后 CPU 更低、吞吐更高。
+   - **砍掉臃肿外部依赖与 Go 底层黑魔法**：不再默认编入 `with_gvisor`，体积大减，也摆脱了 Go 升级时 `badlinkname` 等底层符号兼容性牵制。
+
+### 我们的平滑过渡策略（已自动化）
+- **手机端（`--mobile`）**：始终省略 `tun.stack`，直接使用 1.15+ 原生栈，零告警。
+- **电脑端（桌面）**：`clash2singbox.py` 自动检测本机 `sing-box` 版本——`< 1.15`（如当前 `1.14.7`）继续写 `gvisor` 规避 Linux 7.3 回归；将来系统升级到 `1.15.0+` 后再跑一次 `sudo ./deploy.sh`，自动省略 `stack` 无缝切到原生栈（同时保留 `--tun-stack` 应急参数）。
+
+---
+
+## 5.7 一页速查：从现象到原理再到自动化对策
+
+| 常见现象 | 底层原因 | 本仓库已固化的对策 |
+|---|---|---|
+| 国内某商家后台/网页白屏，切 `direct` 也不通 | 广告规则误杀前端静态域名，且 `direct` 排在广告规则后 | `01-direct-allow.json` 放行 + DNS 中 `direct` 置顶 |
+| 换新机场报 `Unsupported proxy type` 或国内漏分流 | 新协议未适配 / 纯内联规则缺少 `GEOIP,CN` 与 `cn_domain` | 支持 7 种主流协议 + 自动映射 `GEOIP,CN` 到 `.srs` + 始终注入国内直连 DNS |
+| 面板默认选到“剩余流量/到期时间”假节点 | 机场把信息占位节点放列表第一位 | 自动移到 `selector` 末尾并从 `urltest` 剔除 |
+| 手机连酒店/校园 Wi-Fi 或 5G 断流 | 写死 UDP `223.5.5.5` 被拦或不兼容纯 IPv6 NAT64 | `--mobile` 使用 `dns_local: type=local` 且保留国内 `AAAA` |
+| 手机端看不到模式切换，或 iOS 闪退 | 缺 `clash_api` 或带了 Zashboard / `gvisor` 吃爆 50MB 内存 | `--mobile` 仅留 `clash_api: {default_mode: rule}`，省略 `tun.stack` |
+| 升级 1.15 报 `tun.stack` 弃用告警 | 1.15 改用自研原生 `sing-tun` 栈（1.17 移除 `stack`） | 手机端始终省略；桌面端按 `sing-box` 版本自动切换 |
 
