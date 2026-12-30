@@ -35,6 +35,11 @@
 - 目标机已有的系统服务单元：`/usr/lib/systemd/system/sing-box.service`（见文末示例）
 - `deploy.sh` 会写 `/etc/sing-box/config.json`（目录需已存在）、并处理 `/etc/ufw/sysctl.conf` 或 `/etc/sysctl.d/99-sing-box-tun.conf` 的 `rp_filter`
 
+## 版本跟进与维护约定
+
+- `sing-box` 版本迭代较快，常有配置项弃用/移除（如 1.13 移除 `block` 出站、1.14 移除旧 `fakeip`/弃用 `download_detour`、1.15 弃用 `tun.stack`）。
+- 每次改动配置、转换脚本（`clash2singbox.py`）或部署脚本（`deploy.sh`）**之前**，应先核查 `sing-box.sagernet.org` 官方最新版本发布说明与 Migration Guide（同时覆盖 **Linux 桌面端** 与 **移动端 SFA Android / SFI iOS**），确认无过时字段与弃用告警后再迭代脚本并同步文档。
+
 ## 快速开始
 
 ```bash
