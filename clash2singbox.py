@@ -316,7 +316,9 @@ def convert_clash_to_singbox(
     api_listen: str = "127.0.0.1:9090",
     download_detour: str = "DIRECT",
     mobile: bool = False,
+    macos: bool = False,
     allowlist_domains: list[str] | None = None,
+    dns_direct_domains: list[str] | None = None,
     tun_stack: str | None = None,
 ) -> dict[str, Any]:
     proxies = data.get("proxies") or []
@@ -563,7 +565,9 @@ def convert_clash_to_singbox(
         api_secret=str(data.get("secret", "")),
         download_detour=download_detour,
         mobile=mobile,
+        macos=macos,
         allowlist_domains=allowlist_domains,
+        dns_direct_domains=dns_direct_domains,
         tun_stack=tun_stack,
     )
 
@@ -584,7 +588,9 @@ def build_hardened_config(
     api_secret: str = "",
     download_detour: str = "DIRECT",
     mobile: bool = False,
+    macos: bool = False,
     allowlist_domains: list[str] | None = None,
+    dns_direct_domains: list[str] | None = None,
     tun_stack: str | None = None,
 ) -> dict[str, Any]:
     inbounds: list[dict[str, Any]] = []
@@ -599,6 +605,34 @@ def build_hardened_config(
                 "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"],
                 "auto_route": True,
                 "strict_route": True,
+            }
+        )
+    elif macos:
+        # SFM (macOS): mixed-in + NetworkExtension TUN with platform.http_proxy,
+        # no deprecated `stack`, no unsupported `strict_route`, and Tailscale/Docker
+        # CIDRs excluded so Mac dev tools work alongside SFM.
+        inbounds.append(
+            {
+                "type": "mixed",
+                "tag": "mixed-in",
+                "listen": "127.0.0.1",
+                "listen_port": listen_port,
+            }
+        )
+        inbounds.append(
+            {
+                "type": "tun",
+                "tag": "tun-in",
+                "address": ["198.19.0.1/30", "fdfe:dcba:9876::1/126"],
+                "route_exclude_address": ["100.64.0.0/10", "fd7a:115c:a1e0::/48", "172.16.0.0/12"],
+                "auto_route": True,
+                "platform": {
+                    "http_proxy": {
+                        "enabled": True,
+                        "server": "127.0.0.1",
+                        "server_port": listen_port,
+                    }
+                },
             }
         )
     else:
@@ -624,12 +658,12 @@ def build_hardened_config(
             inbounds.append(tun_inbound)
 
     # DNS (sing-box 1.12+ / 1.14+ / 1.15+ typed server format)
-    # On mobile (SFA/SFI), use `type: "local"` for dns_local so default_domain_resolver
-    # and private/LAN domains use Android VpnService / iOS DHCP natively (works on
-    # captive portals, UDP-53-blocked Wi-Fi, and IPv6-only 5G NAT64 networks).
+    # On mobile (SFA/SFI) and macOS (SFM), use `type: "local"` for dns_local so
+    # default_domain_resolver and private/LAN domains use native VpnService / DHCP.
+    is_apple_or_mobile = mobile or macos
     dns_local_server: dict[str, Any] = (
         {"tag": "dns_local", "type": "local"}
-        if mobile
+        if is_apple_or_mobile
         else {"tag": "dns_local", "type": "udp", "server": "223.5.5.5"}
     )
     dns_servers: list[dict[str, Any]] = [
@@ -652,26 +686,30 @@ def build_hardened_config(
     dns_rules: list[dict[str, Any]] = [
         {"clash_mode": "direct", "server": "dns_direct"},
     ]
-    if allowlist_domains:
-        dns_rules.append({"domain_suffix": list(allowlist_domains), "server": "dns_direct"})
+    extra_direct_dns: list[str] = []
+    for d in (dns_direct_domains or []) + (allowlist_domains or []):
+        if d not in extra_direct_dns:
+            extra_direct_dns.append(d)
+    if extra_direct_dns:
+        dns_rules.append({"domain_suffix": extra_direct_dns, "server": "dns_direct"})
     if ad_rule_sets:
         dns_rules.append({"rule_set": ad_rule_sets, "action": "reject"})
     dns_rules.append({"clash_mode": "global", "server": "dns_remote"})
 
     direct_dns_sets = ["private_domain", "cn_domain"]
-    if mobile:
-        # Mobile: resolve private/LAN domains via device DHCP/local resolver,
+    if is_apple_or_mobile:
+        # Mobile/macOS: resolve private/LAN domains via device DHCP/local resolver,
         # and domestic domains via 223.5.5.5 DoH (keeping IPv6 AAAA intact).
         dns_rules.append({"rule_set": ["private_domain"], "server": "dns_local"})
         dns_rules.append({"rule_set": ["cn_domain"], "server": "dns_direct"})
     else:
-        # Desktop host has no global IPv6; reject domestic AAAA so clients fall back to IPv4.
+        # Linux desktop host has no global IPv6; reject domestic AAAA so clients fall back to IPv4.
         dns_rules.append(
             {"query_type": ["AAAA"], "rule_set": direct_dns_sets, "action": "reject"}
         )
         dns_rules.append({"rule_set": direct_dns_sets, "server": "dns_direct"})
 
-    use_fakeip = mobile or enable_tun
+    use_fakeip = is_apple_or_mobile or enable_tun
     if use_fakeip:
         dns_servers.append(
             {
@@ -700,10 +738,9 @@ def build_hardened_config(
             "store_fakeip": use_fakeip,
         },
     }
-    if mobile:
-        # SFA/SFI need `clash_api` initialized in-process to display the native
-        # Groups (node selector) and Mode UI; omit external_controller / external_ui
-        # so no port is opened and no Zashboard zip is downloaded (saves memory on iOS).
+    if is_apple_or_mobile:
+        # SFA/SFI/SFM ship with native GUI; keep minimal clash_api for Mode
+        # switching without opening a local HTTP port or downloading Zashboard.
         experimental["clash_api"] = {
             "default_mode": "rule",
         }
@@ -768,7 +805,9 @@ def normalize_singbox_config(
     api_listen: str = "127.0.0.1:9090",
     download_detour: str = "DIRECT",
     mobile: bool = False,
+    macos: bool = False,
     allowlist_domains: list[str] | None = None,
+    dns_direct_domains: list[str] | None = None,
     tun_stack: str | None = None,
 ) -> dict[str, Any]:
     """Harden a native sing-box JSON subscription for this host (sing-box 1.14+, TUN/gVisor, IPv4-only CN DNS)."""
@@ -942,7 +981,9 @@ def normalize_singbox_config(
         api_secret=api_secret,
         download_detour=download_detour,
         mobile=mobile,
+        macos=macos,
         allowlist_domains=allowlist_domains,
+        dns_direct_domains=dns_direct_domains,
         tun_stack=tun_stack,
     )
 
@@ -954,7 +995,9 @@ def convert_source_to_singbox(
     api_listen: str = "127.0.0.1:9090",
     download_detour: str = "DIRECT",
     mobile: bool = False,
+    macos: bool = False,
     allowlist_domains: list[str] | None = None,
+    dns_direct_domains: list[str] | None = None,
     tun_stack: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
     fmt = detect_input_format(data)
@@ -966,7 +1009,9 @@ def convert_source_to_singbox(
             api_listen=api_listen,
             download_detour=download_detour,
             mobile=mobile,
+            macos=macos,
             allowlist_domains=allowlist_domains,
+            dns_direct_domains=dns_direct_domains,
             tun_stack=tun_stack,
         )
     return fmt, convert_clash_to_singbox(
@@ -976,7 +1021,9 @@ def convert_source_to_singbox(
         api_listen=api_listen,
         download_detour=download_detour,
         mobile=mobile,
+        macos=macos,
         allowlist_domains=allowlist_domains,
+        dns_direct_domains=dns_direct_domains,
         tun_stack=tun_stack,
     )
 
@@ -1006,9 +1053,10 @@ def main() -> int:
         "-o",
         "--output",
         default=None,
-        help="Output sing-box JSON path (default: config.json, or mobile-profiles/sing-box-mobile.json with --mobile)",
+        help="Output sing-box JSON path (default: config.json, mobile-profiles/sing-box-mobile.json, or macos-profiles/sing-box-macos.json)",
     )
     parser.add_argument("--mobile", action="store_true", help="Generate single-file profile for SFA (Android) / SFI (iOS)")
+    parser.add_argument("--macos", action="store_true", help="Generate single-file profile for SFM (macOS)")
     parser.add_argument("--no-tun", action="store_true", help="Disable TUN inbound (mixed proxy only)")
     parser.add_argument(
         "--tun-stack",
@@ -1020,9 +1068,23 @@ def main() -> int:
     parser.add_argument("--api", default="127.0.0.1:9090", help="Clash API listen address (default: 127.0.0.1:9090)")
     args = parser.parse_args()
 
+    if args.mobile and args.macos:
+        parser.error("--mobile and --macos are mutually exclusive")
+
     script_dir = Path(__file__).resolve().parent
-    allowlist_domains = load_allowlist_domains(script_dir / "01-direct-allow.json") if args.mobile else None
-    desktop_tun_stack = None if args.mobile else resolve_desktop_tun_stack(args.tun_stack)
+    allowlist_domains = (
+        load_allowlist_domains(script_dir / "01-direct-allow.json")
+        if (args.mobile or args.macos)
+        else None
+    )
+    dns_direct_domains = (
+        load_allowlist_domains(script_dir / "00-tailscale.json")
+        if args.macos
+        else None
+    )
+    desktop_tun_stack = (
+        None if (args.mobile or args.macos) else resolve_desktop_tun_stack(args.tun_stack)
+    )
 
     data = load_source(args.source)
     fmt, config = convert_source_to_singbox(
@@ -1031,7 +1093,9 @@ def main() -> int:
         mixed_port=args.port,
         api_listen=args.api,
         mobile=args.mobile,
+        macos=args.macos,
         allowlist_domains=allowlist_domains,
+        dns_direct_domains=dns_direct_domains,
         tun_stack=desktop_tun_stack,
     )
 
@@ -1039,12 +1103,14 @@ def main() -> int:
         out_path = Path(args.output)
     elif args.mobile:
         out_path = script_dir / "mobile-profiles" / "sing-box-mobile.json"
+    elif args.macos:
+        out_path = script_dir / "macos-profiles" / "sing-box-macos.json"
     else:
         out_path = Path("config.json")
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    target_tag = "mobile SFA/SFI" if args.mobile else "desktop"
+    target_tag = "mobile SFA/SFI" if args.mobile else ("macOS SFM" if args.macos else "desktop")
     label = "sing-box JSON (hardened)" if fmt == "singbox" else "Clash YAML (converted)"
     print(f"[{label} -> {target_tag}] Wrote {out_path} ({len(config['outbounds'])} outbounds, {len(config['route']['rule_set'])} rule_sets)")
     return 0
