@@ -61,7 +61,8 @@ python3 clash2singbox.py <source> --mobile
 
 常用参数（`clash2singbox.py`）：
 
-- `--mobile`：生成手机端（SFA Android / SFI iOS）通用单文件配置（默认输出到 `mobile-profiles/sing-box-mobile.json`）；自动合并 `01-direct-allow.json` 白名单、使用 `stack: system` + `strict_route: true`、保留蜂窝网 IPv6（不丢弃国内 `AAAA`）、移除 `clash_api`/Zashboard 以适配 iOS 50MB 内存限制
+- `--mobile`：生成手机端（SFA Android / SFI iOS）通用单文件配置（默认输出到 `mobile-profiles/sing-box-mobile.json`）；自动合并 `01-direct-allow.json` 白名单、**不写已弃用的 `tun.stack`**（适配 sing-box 1.15+ 原生 `sing-tun` 协议栈，零过时告警）、启用 `strict_route: true`、保留蜂窝网 IPv6（不丢弃国内 `AAAA`）、移除 `clash_api`/Zashboard 以适配 iOS 50MB 内存限制
+- `--tun-stack {none,gvisor,system,mixed}`：手动覆盖桌面端 TUN `stack`（默认自动检测本机 `sing-box` 版本：`>= 1.15` 自动省略 `stack` 用原生栈，`< 1.15` 如 1.14.7 保留 `gvisor` 规避 Linux 7.1+ 内核回归）
 - `--port 7890`：覆盖 mixed 入站端口（默认取订阅里的 `mixed-port`，否则 7890）
 - `--api 127.0.0.1:9090`：Clash API 监听地址
 - `--no-tun`：不生成 TUN 入站，也不生成 `dns_fakeip`
@@ -809,7 +810,7 @@ tailscale ping -c 3 <peer>
 | 清缓存后 sing-box 启动 FATAL `detour to an empty direct outbound makes no sense` | `http_clients[].detour` / `external_ui_download_detour` 指向 `DIRECT` | 直接下载时省略 detour 字段 |
 | 更新订阅后再跑无参数 `deploy.sh` 订阅回退 | 旧 `deploy.sh` 不回写 `config.json` | 部署时同步回写快照并保留权限/属主 |
 | 迁移到新用户/新机器失败 | 旧脚本/配置隐式依赖用户或没有 UFW | `readlink -f`、`stat` 获取属主、UFW 缺失时回退 `sysctl.d` |
-| 宿主机/VM 的 TCP 在 Linux 7.3 上异常 | `mixed`/`system` 栈在 Linux 7.1+ 的 sing-tun 回归 | 固定 `stack: gvisor` |
+| 宿主机/VM 的 TCP 在 Linux 7.3 上异常 | `mixed`/`system` 栈在 Linux 7.1+ 的 sing-tun 回归（1.14.x）；1.15.0 起 `tun.stack` 被弃用（1.17.0 移除），改用原生 `sing-tun` 栈 | `clash2singbox.py` 手机端始终省略 `stack`；桌面端按本机 `sing-box` 版本自动切换（`< 1.15` 写 `gvisor`，`>= 1.15` 自动省略） |
 | 容器流量全部 `connection refused`（0ms） | Docker SNAT 成 TUN 网关 + gVisor 回程 RST | 关闭 `auto_redirect` 路线配合 `route_exclude_address`、`rp_filter=2`、不改 UFW（详见第四部分） |
 | 抖音商家中心（`business.douyin.com`）白屏 | 广告规则误杀前端资源域名 `byteadverts.com` | `01-direct-allow.json` 放行 `byteadverts.com`，并将 `direct` 模式提到广告 DNS 规则前 |
 | 切换内联规则 + `anytls` 订阅报错 / 国内漏分流 / 占位节点占首位 | 原脚本缺 `anytls`、`GEOIP,CN`、`cn_domain` 兜底，且 `198.18.0.0/15` 与 Fake-IP 冲突 | `clash2singbox.py` 补全 `anytls`/`GEOIP`/`cn_domain`、跳过 Fake-IP 冲突 CIDR、后置占位节点 |

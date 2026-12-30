@@ -4,6 +4,8 @@
 import argparse
 from collections import Counter
 import json
+import re
+import subprocess
 import sys
 import urllib.request
 from pathlib import Path
@@ -259,6 +261,30 @@ def is_info_node(name: str) -> bool:
     return any(k in name for k in INFO_NODE_KEYWORDS)
 
 
+def detect_singbox_version() -> tuple[int, int] | None:
+    """Return local sing-box (major, minor) version, or None if unavailable."""
+    try:
+        out = subprocess.check_output(["sing-box", "version"], text=True, stderr=subprocess.DEVNULL, timeout=3)
+    except Exception:
+        return None
+    m = re.search(r"sing-box version\s+(\d+)\.(\d+)", out)
+    if not m:
+        return None
+    return int(m.group(1)), int(m.group(2))
+
+
+def resolve_desktop_tun_stack(override: str | None = None) -> str | None:
+    """sing-box 1.15.0 deprecated TUN `stack` (removed in 1.17.0) in favor of
+    sing-tun's native TCP/IP stack. Only emit `stack: gvisor` on <1.15 desktop
+    hosts to work around the Linux 7.1+ mixed/system stack regression."""
+    if override is not None:
+        return None if override == "none" else override
+    ver = detect_singbox_version()
+    if ver is not None and ver < (1, 15):
+        return "gvisor"
+    return None
+
+
 def load_allowlist_domains(path: Path | None) -> list[str]:
     """Extract domain_suffix entries from an allowlist drop-in (e.g. 01-direct-allow.json)."""
     if path is None or not path.exists():
@@ -291,6 +317,7 @@ def convert_clash_to_singbox(
     download_detour: str = "DIRECT",
     mobile: bool = False,
     allowlist_domains: list[str] | None = None,
+    tun_stack: str | None = None,
 ) -> dict[str, Any]:
     proxies = data.get("proxies", [])
     proxy_groups = data.get("proxy-groups", [])
@@ -527,6 +554,7 @@ def convert_clash_to_singbox(
         download_detour=download_detour,
         mobile=mobile,
         allowlist_domains=allowlist_domains,
+        tun_stack=tun_stack,
     )
 
 
@@ -547,11 +575,13 @@ def build_hardened_config(
     download_detour: str = "DIRECT",
     mobile: bool = False,
     allowlist_domains: list[str] | None = None,
+    tun_stack: str | None = None,
 ) -> dict[str, Any]:
     inbounds: list[dict[str, Any]] = []
     if mobile:
-        # SFA (Android) / SFI (iOS): single TUN inbound, system stack for low
-        # battery & iOS 50MB memory limit, strict_route enabled, no local mixed-in.
+        # SFA (Android) / SFI (iOS): single TUN inbound without deprecated `stack`
+        # (sing-box 1.15.0+ uses sing-tun's native TCP/IP stack by default; `stack`
+        # is deprecated in 1.15.0 and removed in 1.17.0).
         inbounds.append(
             {
                 "type": "tun",
@@ -559,7 +589,6 @@ def build_hardened_config(
                 "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"],
                 "auto_route": True,
                 "strict_route": True,
-                "stack": "system",
             }
         )
     else:
@@ -572,17 +601,17 @@ def build_hardened_config(
             }
         )
         if enable_tun:
-            inbounds.append(
-                {
-                    "type": "tun",
-                    "tag": "tun-in",
-                    "address": ["198.19.0.1/30", "fdfe:dcba:9876::1/126"],
-                    "route_exclude_address": ["100.64.0.0/10", "fd7a:115c:a1e0::/48", "172.16.0.0/12"],
-                    "auto_route": auto_route,
-                    "strict_route": strict_route,
-                    "stack": "gvisor",
-                }
-            )
+            tun_inbound: dict[str, Any] = {
+                "type": "tun",
+                "tag": "tun-in",
+                "address": ["198.19.0.1/30", "fdfe:dcba:9876::1/126"],
+                "route_exclude_address": ["100.64.0.0/10", "fd7a:115c:a1e0::/48", "172.16.0.0/12"],
+                "auto_route": auto_route,
+                "strict_route": strict_route,
+            }
+            if tun_stack:
+                tun_inbound["stack"] = tun_stack
+            inbounds.append(tun_inbound)
 
     # DNS (sing-box 1.12+ / 1.14+ typed server format)
     dns_servers: list[dict[str, Any]] = [
@@ -717,6 +746,7 @@ def normalize_singbox_config(
     download_detour: str = "DIRECT",
     mobile: bool = False,
     allowlist_domains: list[str] | None = None,
+    tun_stack: str | None = None,
 ) -> dict[str, Any]:
     """Harden a native sing-box JSON subscription for this host (sing-box 1.14+, TUN/gVisor, IPv4-only CN DNS)."""
     raw_outbounds = list(data.get("outbounds") or [])
@@ -872,6 +902,7 @@ def normalize_singbox_config(
         download_detour=download_detour,
         mobile=mobile,
         allowlist_domains=allowlist_domains,
+        tun_stack=tun_stack,
     )
 
 
@@ -883,6 +914,7 @@ def convert_source_to_singbox(
     download_detour: str = "DIRECT",
     mobile: bool = False,
     allowlist_domains: list[str] | None = None,
+    tun_stack: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
     fmt = detect_input_format(data)
     if fmt == "singbox":
@@ -894,6 +926,7 @@ def convert_source_to_singbox(
             download_detour=download_detour,
             mobile=mobile,
             allowlist_domains=allowlist_domains,
+            tun_stack=tun_stack,
         )
     return fmt, convert_clash_to_singbox(
         data,
@@ -903,6 +936,7 @@ def convert_source_to_singbox(
         download_detour=download_detour,
         mobile=mobile,
         allowlist_domains=allowlist_domains,
+        tun_stack=tun_stack,
     )
 
 
@@ -935,12 +969,19 @@ def main() -> int:
     )
     parser.add_argument("--mobile", action="store_true", help="Generate single-file profile for SFA (Android) / SFI (iOS)")
     parser.add_argument("--no-tun", action="store_true", help="Disable TUN inbound (mixed proxy only)")
+    parser.add_argument(
+        "--tun-stack",
+        choices=("none", "gvisor", "system", "mixed"),
+        default=None,
+        help="Override desktop TUN stack (default: auto — omitted on sing-box >=1.15, gvisor on <1.15)",
+    )
     parser.add_argument("--port", type=int, default=None, help="Override mixed inbound port (default: from input or 7890)")
     parser.add_argument("--api", default="127.0.0.1:9090", help="Clash API listen address (default: 127.0.0.1:9090)")
     args = parser.parse_args()
 
     script_dir = Path(__file__).resolve().parent
     allowlist_domains = load_allowlist_domains(script_dir / "01-direct-allow.json") if args.mobile else None
+    desktop_tun_stack = None if args.mobile else resolve_desktop_tun_stack(args.tun_stack)
 
     data = load_source(args.source)
     fmt, config = convert_source_to_singbox(
@@ -950,6 +991,7 @@ def main() -> int:
         api_listen=args.api,
         mobile=args.mobile,
         allowlist_domains=allowlist_domains,
+        tun_stack=desktop_tun_stack,
     )
 
     if args.output is not None:
