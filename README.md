@@ -61,7 +61,7 @@ python3 clash2singbox.py <source> --mobile
 
 常用参数（`clash2singbox.py`）：
 
-- `--mobile`：生成手机端（SFA Android / SFI iOS）通用单文件配置（默认输出到 `mobile-profiles/sing-box-mobile.json`）；自动合并 `01-direct-allow.json` 白名单、**不写已弃用的 `tun.stack`**（适配 sing-box 1.15+ 原生 `sing-tun` 协议栈，零过时告警）、启用 `strict_route: true`、保留蜂窝网 IPv6（不丢弃国内 `AAAA`）、保留最小化 `clash_api: {"default_mode": "rule"}`（启用 SFA/SFI 原生出站组切节点与模式切换，且不监听端口、不下载 Zashboard 以适配 iOS 50MB 内存限制）
+- `--mobile`：生成手机端（SFA Android / SFI iOS）通用单文件配置（默认输出到 `mobile-profiles/sing-box-mobile.json`）；自动合并 `01-direct-allow.json` 白名单、**不写已弃用的 `tun.stack`**（适配 sing-box 1.15+ 原生 `sing-tun` 协议栈，零过时告警）、启用 `strict_route: true`、`dns_local` 使用 `type: "local"`（走系统原生 DHCP/VpnService 解析器，兼容酒店/校园认证 Wi-Fi 与纯 IPv6 5G 网络）、保留蜂窝网 IPv6（不丢弃国内 `AAAA`）、保留最小化 `clash_api: {"default_mode": "rule"}`（启用 SFA/SFI 原生出站组切节点与模式切换，且不监听端口、不下载 Zashboard 以适配 iOS 50MB 内存限制）；若订阅仅含裸节点无策略组，自动补建 `Proxies` 选择器
 - `--tun-stack {none,gvisor,system,mixed}`：手动覆盖桌面端 TUN `stack`（默认自动检测本机 `sing-box` 版本：`>= 1.15` 自动省略 `stack` 用原生栈，`< 1.15` 如 1.14.7 保留 `gvisor` 规避 Linux 7.1+ 内核回归）
 - `--port 7890`：覆盖 mixed 入站端口（默认取订阅里的 `mixed-port`，否则 7890）
 - `--api 127.0.0.1:9090`：Clash API 监听地址

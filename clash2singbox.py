@@ -319,16 +319,26 @@ def convert_clash_to_singbox(
     allowlist_domains: list[str] | None = None,
     tun_stack: str | None = None,
 ) -> dict[str, Any]:
-    proxies = data.get("proxies", [])
-    proxy_groups = data.get("proxy-groups", [])
+    proxies = data.get("proxies") or []
+    proxy_groups = data.get("proxy-groups") or []
     rule_providers = data.get("rule-providers") or {}
-    rules = data.get("rules", [])
+    rules = data.get("rules") or []
+
+    # Fallback for bare node-only Clash subscriptions without proxy-groups
+    if not proxy_groups and proxies:
+        all_proxy_names = [p["name"] for p in proxies]
+        proxy_groups = [
+            {"name": "Proxies", "type": "select", "proxies": ["Auto", *all_proxy_names, "DIRECT"]},
+            {"name": "Auto", "type": "url-test", "proxies": all_proxy_names, "interval": 300},
+        ]
 
     # Detect main selector tag for remote DNS detour & global mode
     main_selector = "🚀 选择节点"
     group_names_all = [g["name"] for g in proxy_groups]
     if main_selector not in group_names_all and group_names_all:
         main_selector = group_names_all[0]
+    if not group_names_all:
+        main_selector = "DIRECT"
 
     # Identify reject-first ad-block groups (sing-box 1.13+ removed `block` outbound in favor of rule action `reject`)
     reject_groups: set[str] = set()
@@ -613,13 +623,17 @@ def build_hardened_config(
                 tun_inbound["stack"] = tun_stack
             inbounds.append(tun_inbound)
 
-    # DNS (sing-box 1.12+ / 1.14+ typed server format)
+    # DNS (sing-box 1.12+ / 1.14+ / 1.15+ typed server format)
+    # On mobile (SFA/SFI), use `type: "local"` for dns_local so default_domain_resolver
+    # and private/LAN domains use Android VpnService / iOS DHCP natively (works on
+    # captive portals, UDP-53-blocked Wi-Fi, and IPv6-only 5G NAT64 networks).
+    dns_local_server: dict[str, Any] = (
+        {"tag": "dns_local", "type": "local"}
+        if mobile
+        else {"tag": "dns_local", "type": "udp", "server": "223.5.5.5"}
+    )
     dns_servers: list[dict[str, Any]] = [
-        {
-            "tag": "dns_local",
-            "type": "udp",
-            "server": "223.5.5.5",
-        },
+        dns_local_server,
         {
             "tag": "dns_direct",
             "type": "https",
@@ -645,13 +659,17 @@ def build_hardened_config(
     dns_rules.append({"clash_mode": "global", "server": "dns_remote"})
 
     direct_dns_sets = ["private_domain", "cn_domain"]
-    if not mobile:
-        # Desktop host has no global IPv6; mobile cellular networks usually have
-        # native IPv6, so only reject domestic AAAA on desktop.
+    if mobile:
+        # Mobile: resolve private/LAN domains via device DHCP/local resolver,
+        # and domestic domains via 223.5.5.5 DoH (keeping IPv6 AAAA intact).
+        dns_rules.append({"rule_set": ["private_domain"], "server": "dns_local"})
+        dns_rules.append({"rule_set": ["cn_domain"], "server": "dns_direct"})
+    else:
+        # Desktop host has no global IPv6; reject domestic AAAA so clients fall back to IPv4.
         dns_rules.append(
             {"query_type": ["AAAA"], "rule_set": direct_dns_sets, "action": "reject"}
         )
-    dns_rules.append({"rule_set": direct_dns_sets, "server": "dns_direct"})
+        dns_rules.append({"rule_set": direct_dns_sets, "server": "dns_direct"})
 
     use_fakeip = mobile or enable_tun
     if use_fakeip:
@@ -810,6 +828,24 @@ def normalize_singbox_config(
     # 01-direct-allow.json never fail when upstream JSON uses lowercase `direct`.
     if not has_uppercase_direct:
         outbounds.append({"type": "direct", "tag": "DIRECT"})
+
+    # If upstream sing-box JSON has proxy nodes but no selector group, synthesize
+    # a default `Proxies` selector so SFA/SFI always shows a working Groups tab.
+    if not selector_tags and proxy_node_tags:
+        ordered_nodes = [
+            o["tag"] for o in outbounds if o.get("tag") in proxy_node_tags and not is_info_node(o["tag"])
+        ] + [
+            o["tag"] for o in outbounds if o.get("tag") in proxy_node_tags and is_info_node(o["tag"])
+        ]
+        outbounds.insert(
+            0,
+            {
+                "type": "selector",
+                "tag": "Proxies",
+                "outbounds": [*ordered_nodes, direct_tag],
+            },
+        )
+        selector_tags.append("Proxies")
 
     main_selector = "🚀 选择节点"
     if main_selector not in selector_tags:
