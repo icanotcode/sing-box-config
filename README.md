@@ -73,7 +73,7 @@ python3 clash2singbox.py <source> --macos
 常用参数（`clash2singbox.py`）：
 
 - `--mobile`：生成手机端（SFA Android / SFI iOS）通用单文件配置（默认输出到 `mobile-profiles/sing-box-mobile.json`）；自动合并 `01-direct-allow.json` 白名单、**不写已弃用的 `tun.stack`**（适配 sing-box 1.15+ 原生 `sing-tun` 协议栈，零过时告警）、启用 `strict_route: true`、`dns_local` 使用 `type: "local"`（走系统原生 DHCP/VpnService 解析器，兼容酒店/校园认证 Wi-Fi 与纯 IPv6 5G 网络）、保留蜂窝网 IPv6（不丢弃国内 `AAAA`）、保留最小化 `clash_api: {"default_mode": "rule"}`（启用 SFA/SFI 原生出站组切节点与模式切换，且不监听端口、不下载 Zashboard 以适配 iOS 50MB 内存限制）；若订阅仅含裸节点无策略组，自动补建 `Proxies` 选择器
-- `--macos`：生成 macOS（SFM）单文件配置（默认输出到 `macos-profiles/sing-box-macos.json`）；包含 `mixed-in`（`127.0.0.1:7890`）+ `tun-in`（启用 `platform.http_proxy` 联动系统代理、排除 Tailscale 与 Docker/OrbStack 网段、省略 Apple NetworkExtension 不支持的 `strict_route` 与 1.15 已弃用的 `tun.stack`）、自动合并 `00-tailscale.json` 与 `01-direct-allow.json`、`dns_local` 使用 `type: "local"`、保留最小化 `clash_api: {"default_mode": "rule"}`
+- `--macos`：生成 macOS（SFM）单文件配置（默认输出到 `macos-profiles/sing-box-macos.json`）；包含 `mixed-in`（`127.0.0.1:7890`）+ `tun-in`（启用 `platform.http_proxy` 联动系统代理、省略 Apple NetworkExtension 不支持的 `strict_route` 与 1.15 已弃用的 `tun.stack`、**不写 `route_exclude_address`**——避免 macOS `NEIPv4Settings.excludedRoutes` 把 `100.64.0.0/10` 强行指到物理网卡 `en0/en1` 网关导致主动访问 Tailscale 不通）、自动合并 `00-tailscale.json` 与 `01-direct-allow.json`、`default_domain_resolver` 使用加密 `dns_direct`（`223.5.5.5` DoH）、保留最小化 `clash_api: {"default_mode": "rule"}`
 - `--tun-stack {none,gvisor,system,mixed}`：手动覆盖桌面端 TUN `stack`（默认自动检测本机 `sing-box` 版本：`>= 1.15` 自动省略 `stack` 用原生栈，`< 1.15` 如 1.14.7 保留 `gvisor` 规避 Linux 7.1+ 内核回归）
 - `--port 7890`：覆盖 mixed 入站端口（默认取订阅里的 `mixed-port`，否则 7890）
 - `--api 127.0.0.1:9090`：Clash API 监听地址
@@ -1115,5 +1115,6 @@ tailscale ping -c 3 <peer>       # 期望 via <公网IP>:41641，而非 DERP
 | 面板默认选到“剩余流量/到期时间”假节点 | 机场把信息占位节点放列表第一位 | 自动移到 `selector` 末尾并从 `urltest` 剔除 |
 | 手机连酒店/校园 Wi-Fi、家宽路由器污染或 5G 断流 | 写死 UDP 53 被拦；或 Apple `type: local` 走路由器/运营商 DNS 对机场域名返回 `empty result` | `--mobile` / `--macos` 的 `default_domain_resolver` 用加密纯 IP DoH `dns_direct`（`223.5.5.5`）解析节点域名，`dns_local`（`type: local`）专管 `private_domain` |
 | 手机端看不到模式切换，或 iOS 闪退 | 缺 `clash_api` 或带了 Zashboard / `gvisor` 吃爆 50MB 内存 | `--mobile` 仅留 `clash_api: {default_mode: rule}`，省略 `tun.stack` |
-| 升级 1.15 报 `tun.stack` 弃用告警 | 1.15 改用自研原生 `sing-tun` 栈（1.17 移除 `stack`） | 手机端始终省略；桌面端按 `sing-box` 版本自动切换 |
+| 升级 1.15 报 `tun.stack` 弃用告警 | 1.15 改用自研原生 `sing-tun` 栈（1.17 移除 `stack`） | 手机端/macOS 始终省略；Linux 桌面端按 `sing-box` 版本自动切换 |
+| macOS 开 SFM 后主动 ping/SSH Tailscale 100% 丢包 | macOS `NEIPv4Settings.excludedRoutes` 会把 `route_exclude_address` 强行指到物理网卡 `en0/en1` 网关，抢走 Tailscale `utun` 路由 | `--macos` 移除 `route_exclude_address`，靠 macOS 最长前缀匹配让 Tailscale `/10` 路由自然优先于 SFM `/1` 路由 |
 

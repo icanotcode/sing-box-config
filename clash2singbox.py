@@ -609,8 +609,12 @@ def build_hardened_config(
         )
     elif macos:
         # SFM (macOS): mixed-in + NetworkExtension TUN with platform.http_proxy,
-        # no deprecated `stack`, no unsupported `strict_route`, and Tailscale/Docker
-        # CIDRs excluded so Mac dev tools work alongside SFM.
+        # no deprecated `stack`, no unsupported `strict_route`.
+        # IMPORTANT: Do NOT set `route_exclude_address` on macOS SFM! Apple's
+        # NEIPv4Settings.excludedRoutes pins excluded CIDRs directly to the physical
+        # gateway (en0/en1), hijacking `100.64.0.0/10` away from Tailscale's utun.
+        # Without excludedRoutes, macOS Longest Prefix Match lets Tailscale's /10
+        # route win naturally over SFM's /1 default routes.
         inbounds.append(
             {
                 "type": "mixed",
@@ -624,7 +628,6 @@ def build_hardened_config(
                 "type": "tun",
                 "tag": "tun-in",
                 "address": ["198.19.0.1/30", "fdfe:dcba:9876::1/126"],
-                "route_exclude_address": ["100.64.0.0/10", "fd7a:115c:a1e0::/48", "172.16.0.0/12"],
                 "auto_route": True,
                 "platform": {
                     "http_proxy": {
