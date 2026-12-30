@@ -1113,7 +1113,7 @@ tailscale ping -c 3 <peer>       # 期望 via <公网IP>:41641，而非 DERP
 | 国内某商家后台/网页白屏，切 `direct` 也不通 | 广告规则误杀前端静态域名，且 `direct` 排在广告规则后 | `01-direct-allow.json` 放行 + DNS 中 `direct` 置顶 |
 | 换新机场报 `Unsupported proxy type` 或国内漏分流 | 新协议未适配 / 纯内联规则缺少 `GEOIP,CN` 与 `cn_domain` | 支持 7 种主流协议 + 自动映射 `GEOIP,CN` 到 `.srs` + 始终注入国内直连 DNS |
 | 面板默认选到“剩余流量/到期时间”假节点 | 机场把信息占位节点放列表第一位 | 自动移到 `selector` 末尾并从 `urltest` 剔除 |
-| 手机连酒店/校园 Wi-Fi 或 5G 断流 | 写死 UDP `223.5.5.5` 被拦或不兼容纯 IPv6 NAT64 | `--mobile` 使用 `dns_local: type=local` 且保留国内 `AAAA` |
+| 手机连酒店/校园 Wi-Fi、家宽路由器污染或 5G 断流 | 写死 UDP 53 被拦；或 Apple `type: local` 走路由器/运营商 DNS 对机场域名返回 `empty result` | `--mobile` / `--macos` 的 `default_domain_resolver` 用加密纯 IP DoH `dns_direct`（`223.5.5.5`）解析节点域名，`dns_local`（`type: local`）专管 `private_domain` |
 | 手机端看不到模式切换，或 iOS 闪退 | 缺 `clash_api` 或带了 Zashboard / `gvisor` 吃爆 50MB 内存 | `--mobile` 仅留 `clash_api: {default_mode: rule}`，省略 `tun.stack` |
 | 升级 1.15 报 `tun.stack` 弃用告警 | 1.15 改用自研原生 `sing-tun` 栈（1.17 移除 `stack`） | 手机端始终省略；桌面端按 `sing-box` 版本自动切换 |
 

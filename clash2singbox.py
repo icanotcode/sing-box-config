@@ -782,7 +782,11 @@ def build_hardened_config(
             "final": final_outbound,
             "auto_detect_interface": True,
             "default_http_client": "rule-set-direct",
-            "default_domain_resolver": "dns_local",
+            # On mobile/macOS (SFA/SFI/SFM), use encrypted IP-based AliDNS DoH
+            # (`dns_direct`) to resolve proxy server domains so router/ISP DNS
+            # pollution or NetworkExtension `local` resolver empty results cannot
+            # break node handshakes; keep `dns_local` (type=local) for private_domain.
+            "default_domain_resolver": "dns_direct" if is_apple_or_mobile else "dns_local",
         },
         "experimental": experimental,
     }
