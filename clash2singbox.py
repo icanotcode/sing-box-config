@@ -682,9 +682,14 @@ def build_hardened_config(
             "store_fakeip": use_fakeip,
         },
     }
-    if not mobile:
-        # SFA/SFI ship with native UI; omit clash_api/Zashboard on mobile to
-        # save memory (especially under iOS's 50MB NetworkExtension limit).
+    if mobile:
+        # SFA/SFI need `clash_api` initialized in-process to display the native
+        # Groups (node selector) and Mode UI; omit external_controller / external_ui
+        # so no port is opened and no Zashboard zip is downloaded (saves memory on iOS).
+        experimental["clash_api"] = {
+            "default_mode": "rule",
+        }
+    else:
         experimental["clash_api"] = {
             "external_controller": api_listen,
             "external_ui": "ui",
