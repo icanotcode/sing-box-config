@@ -595,16 +595,15 @@ def build_hardened_config(
 ) -> dict[str, Any]:
     inbounds: list[dict[str, Any]] = []
     if mobile:
-        # SFA (Android) / SFI (iOS): single TUN inbound without deprecated `stack`
-        # (sing-box 1.15.0+ uses sing-tun's native TCP/IP stack by default; `stack`
-        # is deprecated in 1.15.0 and removed in 1.17.0).
+        # SFA (Android) / SFI (iOS/iPadOS): single TUN inbound without deprecated
+        # `stack` (1.15+ native sing-tun stack) and without `strict_route: true`
+        # (which can cause `dial en0: i/o timeout` on iOS/iPadOS NetworkExtension).
         inbounds.append(
             {
                 "type": "tun",
                 "tag": "tun-in",
                 "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"],
                 "auto_route": True,
-                "strict_route": True,
             }
         )
     elif macos:
