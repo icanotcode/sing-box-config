@@ -133,7 +133,7 @@ sing-box 1.14 会报：`detour to an empty direct outbound makes no sense`。
 | TUN 地址 | `198.19.0.1/30`、`fdfe:dcba:9876::1/126`（gvisor 栈，auto_route） |
 | TUN DNS | `198.19.0.1` |
 | 混合代理 | `127.0.0.1:7890` |
-| Clash API / UI | `http://127.0.0.1:9090/ui` |
+| 原生 API / 官方仪表盘 | `http://127.0.0.1:9090/dashboard/`（`services` `type: "api"` + 官方 `SagerNet/sing-box-dashboard`） |
 | fake-IP | `198.18.0.0/16`（A）、`2001:2::/48`（AAAA） |
 | 上游 DNS | `dns_local`/`dns_direct`：223.5.5.5；`dns_remote`：DoH 1.1.1.1，经主选择器 |
 
@@ -782,7 +782,7 @@ tailscale ping -c 3 <peer>
 
 | 设计 | 原因 / 踩坑 |
 |---|---|
-| 输入支持本地文件或订阅 URL，**自动识别 Clash YAML 与原生 sing-box JSON**；UA 伪装为 `clash-verge/v2.0.0` | Clash YAML 走完整转换；原生 sing-box JSON 不原样覆盖，而是保留节点与分流、自动迁移旧版 1.11 语法（`block`/`dns` 出站→`reject`/`hijack-dns`、移除 `download_detour`）、补齐大写 `DIRECT` 出站供 drop-in 引用，并统一覆写本机 TUN/gVisor/Fake-IP/国内直连 DNS/Zashboard 模板 |
+| 输入支持本地文件或订阅 URL，**自动识别 Clash YAML 与原生 sing-box JSON**；UA 伪装为 `clash-verge/v2.0.0` | Clash YAML 走完整转换；原生 sing-box JSON 不原样覆盖，而是保留节点与分流、自动迁移旧版 1.11 语法（`block`/`dns` 出站→`reject`/`hijack-dns`、移除 `download_detour`）、补齐大写 `DIRECT` 出站供 drop-in 引用，并统一覆写本机 TUN/Fake-IP/国内直连 DNS/官方原生 Dashboard 模板 |
 | 代理实现 `trojan / ss / vless / vmess / hysteria2 / anytls / tuic`，不支持的直接 `ValueError` | 宁可在生成阶段显式失败，也不静默丢节点；注意 sing-box 1.14 的 `anytls` 不支持 `network` 字段 |
 | `selector` / `urltest` / `fallback` 映射为 sing-box 出站；`REJECT` 成员过滤；订阅信息占位节点（流量/到期等）自动移到 `selector` 末尾并从 `urltest/fallback` 剔除；`fallback` tolerance=5000、`url-test`=50 | 既保留面板查看流量/到期信息，又保证默认选中的是真实可用节点 |
 | 以 `REJECT` 开头的广告组不生成出站，规则目标改写为 `action: reject`；合并连续同类型同目标规则（`RULE-SET` / `DOMAIN*` / `IP-CIDR*`） | sing-box 1.13+ 移除了 `block` 出站，必须用 rule action `reject`；合并连续同类规则可把数千条内联规则压缩为数十条 |
@@ -794,7 +794,7 @@ tailscale ping -c 3 <peer>
 | `fakeip` 固定 `198.18.0.0/16` + `2001:2::/48`；`cache_file.store_fakeip = enable_tun` | 见 3.2 / 第二部分；fake-IP 持久化在 `/var/lib/sing-box/cache.db` |
 | `http_clients: [{"tag": "rule-set-direct"}]` + `route.default_http_client: "rule-set-direct"` | 替代 sing-box 1.14 已弃用的 `rule-set.download_detour`（1.14 警告、1.16 移除） |
 | `download_detour` 为 `DIRECT`/空时，**不写** `http_clients[].detour` 和 `clash_api.external_ui_download_detour` | 踩坑：写成 `"DIRECT"` 会触发 sing-box 1.14 `detour to an empty direct outbound makes no sense` FATAL；清 `cache.db` 后 rule-set 真正开始下载时才暴露，`sing-box check` 查不出来 |
-| Clash API `127.0.0.1:9090`、UI `ui`、通过 `gh-proxy.com` 下载 zashboard、`secret` 取订阅值、`default_mode: "rule"`；mixed 入站 `127.0.0.1:7890`；`auto_detect_interface: true`；`default_domain_resolver: "dns_local"` | 与 Clash 面板使用习惯一致；自动探测出接口避免策略路由选错接口 |
+| 桌面端使用 sing-box 1.14+ 原生 `services`（`type: "api"`、`127.0.0.1:9090`）托管官方 `SagerNet/sing-box-dashboard`（`http://127.0.0.1:9090/dashboard/`），`experimental.clash_api` 仅留最小化 `default_mode: "rule"`；mixed 入站 `127.0.0.1:7890`；`auto_detect_interface: true` | 彻底替换第三方 Zashboard，直接使用 sing-box 官方原生 gRPC 控制面与官方仪表盘，与 SFA/SFI/SFM 一致 |
 | TUN/排除网段/gvisor/fake-IP 等**全部硬编码在生成器中** | 防止「只改 `config.json`，下次更新订阅被覆盖」反复踩坑；这是当前脚本最重要的约束 |
 
 ## 3.5 `deploy.sh` 设计要点
@@ -1072,7 +1072,7 @@ tailscale ping -c 3 <peer>       # 期望 via <公网IP>:41641，而非 DERP
 | 配置文件形态 | `-C` 目录合并多个 drop-in | 单个自包含 JSON（`mobile-profiles/sing-box-mobile.json`） | 手机 App 每个 Profile 是单文件，白名单必须自动内联合并 |
 | 基础解析器 `dns_local` | UDP `223.5.5.5` | **`type: "local"`** | 手机走 `VpnService` / DHCP 原生解析，兼容酒店/校园认证 Wi-Fi、屏蔽 UDP 53 的公司网和纯 IPv6 5G NAT64 网络 |
 | 国内 IPv6（`AAAA`） | 丢弃 `AAAA`（本机无公网 IPv6） | **保留 `AAAA`** | 手机 4G/5G 蜂窝网普遍具备原生 IPv6 |
-| `experimental.clash_api` | 监听 `127.0.0.1:9090` + Zashboard | 最小化 `{"default_mode": "rule"}` | 见下方说明 |
+| 仪表盘 / 控制面 | `services` 原生 `api`（`127.0.0.1:9090/dashboard/` 官方 `sing-box-dashboard`）+ 最小化 `clash_api` | 仅最小化 `clash_api: {"default_mode": "rule"}`（SFA/SFI 自带原生 App 界面） | 见下方说明 |
 
 ### 顺手澄清一个常见误区：`clash_api` 到底管什么？
 - **「Groups（出站组）切节点」本身不依赖 `clash_api`**：SFA/SFI 通过 `libbox` 直接读取配置里的 `selector` / `urltest` 出站（连接启动后即可在 Groups 页面点选切换；如果订阅只有裸节点没有策略组，脚本会自动补建 `Proxies` 选择器）。

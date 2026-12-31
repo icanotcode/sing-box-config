@@ -739,28 +739,14 @@ def build_hardened_config(
             "enabled": True,
             "store_fakeip": use_fakeip,
         },
+        # Keep minimal clash_api for `clash_mode` (rule/global/direct) switching
+        # without opening a legacy Clash HTTP controller or downloading Zashboard.
+        "clash_api": {
+            "default_mode": "rule",
+        },
     }
-    if is_apple_or_mobile:
-        # SFA/SFI/SFM ship with native GUI; keep minimal clash_api for Mode
-        # switching without opening a local HTTP port or downloading Zashboard.
-        experimental["clash_api"] = {
-            "default_mode": "rule",
-        }
-    else:
-        experimental["clash_api"] = {
-            "external_controller": api_listen,
-            "external_ui": "ui",
-            "external_ui_download_url": "https://gh-proxy.com/https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip",
-            **(
-                {"external_ui_download_detour": rule_set_detour}
-                if rule_set_detour
-                else {}
-            ),
-            "secret": api_secret,
-            "default_mode": "rule",
-        }
 
-    return {
+    config: dict[str, Any] = {
         "log": {
             "level": "info",
             "timestamp": True,
@@ -792,6 +778,29 @@ def build_hardened_config(
         },
         "experimental": experimental,
     }
+
+    if not is_apple_or_mobile:
+        # Desktop Linux: use sing-box 1.14+ native `services` API + official
+        # SagerNet/sing-box-dashboard at http://<listen>:<port>/dashboard/
+        api_host, _, api_port_str = api_listen.rpartition(":")
+        api_host = api_host.strip("[]") or "127.0.0.1"
+        api_port = int(api_port_str) if api_port_str.isdigit() else 9090
+        api_service: dict[str, Any] = {
+            "type": "api",
+            "tag": "api-service",
+            "listen": api_host,
+            "listen_port": api_port,
+            "dashboard": {
+                "enabled": True,
+                "download_url": "https://gh-proxy.com/https://github.com/SagerNet/sing-box-dashboard/archive/refs/heads/gh-pages.zip",
+                "http_client": "rule-set-direct",
+            },
+        }
+        if api_secret:
+            api_service["secret"] = api_secret
+        config["services"] = [api_service]
+
+    return config
 
 
 def detect_input_format(data: Any) -> str:
@@ -1071,7 +1080,7 @@ def main() -> int:
         help="Override desktop TUN stack (default: auto — omitted on sing-box >=1.15, gvisor on <1.15)",
     )
     parser.add_argument("--port", type=int, default=None, help="Override mixed inbound port (default: from input or 7890)")
-    parser.add_argument("--api", default="127.0.0.1:9090", help="Clash API listen address (default: 127.0.0.1:9090)")
+    parser.add_argument("--api", default="127.0.0.1:9090", help="Native sing-box API & official dashboard listen address (default: 127.0.0.1:9090)")
     args = parser.parse_args()
 
     if args.mobile and args.macos:

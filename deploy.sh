@@ -127,4 +127,4 @@ for _ in {1..30}; do
   [[ -n $(ip -4 -br addr show tun0 2>/dev/null) ]] && break
   sleep 0.1
 done
-echo "sing-box active | tun=$(ip -4 -br addr show tun0 2>/dev/null | awk '{print $3}') | rp_filter=$(sysctl -n net.ipv4.conf.all.rp_filter) | proxy: 127.0.0.1:7890 | ui: http://127.0.0.1:9090/ui"
+echo "sing-box active | tun=$(ip -4 -br addr show tun0 2>/dev/null | awk '{print $3}') | rp_filter=$(sysctl -n net.ipv4.conf.all.rp_filter) | proxy: 127.0.0.1:7890 | dashboard: http://127.0.0.1:9090/dashboard/"
